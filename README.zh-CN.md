@@ -146,8 +146,8 @@ git clone https://github.com/pepedd864/open-remote.git
 cd open-remote/deploy
 cp .env.example .env
 
-# 运行两次，为 .env 里的两个密钥分别填入不同的值
 docker build -t open-remote ..
+# 将下一条命令运行两次，为两个密钥分别生成不同的值
 docker run --rm open-remote generate-secret
 ```
 
@@ -170,6 +170,38 @@ docker compose up -d --build
 从旧版服务器升级时请注意：配置项现在统一使用 `OPENREMOTE_` 前缀，旧名称不再生效。请对照 [`.env.example`](deploy/.env.example) 改名，保留原值。
 
 服务器会记录登录和连接的来源 IP，审计记录默认保留 90 天。如果你为其他人提供服务，请事先告知。
+
+### 可选的网页客户端
+
+默认部署后，网站首页显示服务状态，`/admin` 管理后台可独立使用。要让用户在浏览器中远控，先在已安装 Flutter 的机器上，从仓库根目录构建网页客户端。
+
+```sh
+./scripts/fetch-fonts.sh
+(cd apps/openremote && flutter pub get --enforce-lockfile)
+./scripts/build-web.sh
+test -s .build/web/index.html
+```
+
+如果在其他机器上构建，请把 `.build/web/` 的内容复制到 Docker 主机上仓库的同一目录。在 [deploy/compose.yaml](deploy/compose.yaml) 中，分别向 `signal` 的 `command` 和 `volumes` 添加标有 `+` 的两行。保留原有参数和账号数据卷，勿复制差异标记。
+
+```diff
+       - -account-dir=/var/lib/open-remote/accounts
++      - -flutter-web-dir=/srv/openremote/web
+       - -relay-video-kbps=${RELAY_VIDEO_KBPS:-0}
+@@
+     volumes:
+       - account_data:/var/lib/open-remote
++      - ../.build/web:/srv/openremote/web:ro
+     restart: unless-stopped
+```
+
+```sh
+cd deploy
+docker compose config --quiet
+docker compose up -d --build
+```
+
+打开 `https://<你的域名>/`，确认出现客户端界面。网页端会自动使用当前服务器。若服务启动失败，请检查宿主机的 `.build/web/index.html` 是否已挂载到容器内的 `/srv/openremote/web/index.html` 并可读取。
 
 ## 安全
 

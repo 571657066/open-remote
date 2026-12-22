@@ -146,8 +146,8 @@ git clone https://github.com/pepedd864/open-remote.git
 cd open-remote/deploy
 cp .env.example .env
 
-# Run twice. Use a different value for each of the two secrets in .env.
 docker build -t open-remote ..
+# Run the next command twice, once per secret.
 docker run --rm open-remote generate-secret
 ```
 
@@ -170,6 +170,38 @@ The admin console is at `https://<your-domain>/admin`. List administrator emails
 Upgrading from an older server? Settings now use the `OPENREMOTE_` prefix and the old names are no longer read. Rename them to match [`.env.example`](deploy/.env.example) and keep their values.
 
 The server records source IP addresses for sign-ins and connections. Audit records are kept for 90 days by default. Tell your users about this if you run a server for other people.
+
+### Optional web client
+
+By default the server shows a status page at `/`. The admin console at `/admin` works independently. To serve the browser client, run these commands from the repository root with Flutter installed.
+
+```sh
+./scripts/fetch-fonts.sh
+(cd apps/openremote && flutter pub get --enforce-lockfile)
+./scripts/build-web.sh
+test -s .build/web/index.html
+```
+
+If you build elsewhere, copy the contents of `.build/web/` into the same directory on the Docker host. In [deploy/compose.yaml](deploy/compose.yaml), add the two lines marked `+` to the existing `signal` command and volumes. Omit the diff markers and keep the existing options and account volume.
+
+```diff
+       - -account-dir=/var/lib/open-remote/accounts
++      - -flutter-web-dir=/srv/openremote/web
+       - -relay-video-kbps=${RELAY_VIDEO_KBPS:-0}
+@@
+     volumes:
+       - account_data:/var/lib/open-remote
++      - ../.build/web:/srv/openremote/web:ro
+     restart: unless-stopped
+```
+
+```sh
+cd deploy
+docker compose config --quiet
+docker compose up -d --build
+```
+
+Open `https://<your-domain>/` and check that the client loads. It uses the same server automatically. If startup fails, check that the container can read `.build/web/index.html` through the mount at `/srv/openremote/web/index.html`.
 
 ## Security
 
