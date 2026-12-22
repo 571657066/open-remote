@@ -1,3 +1,6 @@
+<!-- 一个 PR 聚焦一个问题，标题示例为 fix(android): 修复重连后画面冻结。
+Keep the PR focused. Use a Conventional Commit title. See .github/COMMIT_STYLE.md. -->
+
 <!--
 疑似漏洞请通过 https://github.com/pepedd864/open-remote/security/policy 私下报告。
 For security fixes, contact the maintainers privately before opening a public PR.

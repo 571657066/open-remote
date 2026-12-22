@@ -1,0 +1,22 @@
+#!/bin/sh
+# OpenRemote commit-msg v1
+set -eu
+if [ "${1:-}" = --title ]; then
+  title=${2:-}
+else
+  title=$(git stripspace --strip-comments < "$1" | sed -n '1p')
+  case "$title" in
+    "Merge "*) if git rev-parse -q --verify MERGE_HEAD >/dev/null; then exit 0; fi ;;
+    'Revert "'*'"') if grep -Eq '^This reverts commit [0-9a-f]{40,64}[.,]' "$1"; then exit 0; fi ;;
+  esac
+fi
+# A scope is optional. Keep the description language-neutral.
+pattern='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9][a-z0-9._/-]*\))?!?: [^[:space:]]'
+if [ "$(printf '%s\n' "$title" | wc -l)" -eq 1 ] &&
+   printf '%s\n' "$title" | LC_ALL=C grep -Eq "$pattern"; then
+  exit 0
+fi
+printf '%s\n' '请使用 type(scope): 简述，例如 fix(android): 修复重连时的黑屏' \
+  'Expected type(scope): summary, e.g. fix(android): restore video after reconnect' \
+  'Types: feat fix docs style refactor perf test build ci chore revert' >&2
+exit 1
