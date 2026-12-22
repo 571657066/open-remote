@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: CPAL-1.0
+// OpenRemote original portions only. See THIRD_PARTY.md.
+// The contents of this file are subject to the Common Public Attribution License Version
+// 1.0 (the "License"); you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0. The
+// License is based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have
+// been added to cover use of software over a computer network and provide for limited
+// attribution for the Original Developer. In addition, Exhibit A has been modified to be
+// consistent with Exhibit B.
+// Software distributed under the License is distributed on an "AS IS" basis, WITHOUT
+// WARRANTY OF ANY KIND, either express or implied. See the License for the specific
+// language governing rights and limitations under the License.
+// The Original Code is OpenRemote (original portions only).
+// The Original Developer is not the Initial Developer and is __________. If left blank,
+// the Original Developer is the Initial Developer.
+// The Initial Developer of the Original Code is pepedd864. All portions of the code
+// written by pepedd864 are Copyright (c) 2026 pepedd864. All Rights Reserved.
+// Contributor ______________________.
+
+// Unit tests for Linux native worker pure logic (JSON, Base64, input mapping,
+// cursor PNG encoding, display ID sanitization, FFmpeg aspect/NAL helpers).
+#include "linux_ffmpeg.h"
+#include "linux_json.h"
+#include "linux_x11_capture.h"
+#include "linux_x11_cursor.h"
+#include "linux_x11_input.h"
+
+#include <X11/keysym.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+using namespace openremote_linux;
+
+namespace {
+
+#define CHECK(expr)                                                                         \
+  do {                                                                                      \
+    if (!(expr)) {                                                                          \
+      std::fprintf(stderr, "CHECK failed at %s:%d: %s\n", __FILE__, __LINE__, #expr);       \
+      std::abort();                                                                         \
+    }                                                                                       \
+  } while (0)
+
+void TestJsonRoundTrip() {
+  JsonObject obj{
+      {"kind", "input"},
+      {"down", true},
+      {"count", 42},
+      {"ratio", 0.5},
+      {"text", "hello \"中文\"\nline2"},
+      {"nested", JsonObject{{"key", "KeyA"}}},
+      {"list", JsonArray{1, "two", false, nullptr}},
+  };
+  const std::string encoded = json::Stringify(JsonValue(obj));
+  const auto decoded = json::Parse(encoded);
+  CHECK(decoded.has_value());
+  const auto* root = decoded->AsObject();
+  CHECK(root != nullptr);
+  CHECK(json::Str(*root, "kind") == "input");
+  CHECK(json::Flag(*root, "down") == true);
+  CHECK(json::Int(*root, "count") == 42);
+  CHECK(json::Str(*root, "text") == "hello \"中文\"\nline2");
+  const auto* nested = json::Map(*root, "nested");
+  CHECK(nested != nullptr && json::Str(*nested, "key") == "KeyA");
+}
+
+void TestBase64() {
+  const std::string sample = "OpenRemote Linux Host 你好!";
+  const std::string b64 = Base64Encode(reinterpret_cast<const uint8_t*>(sample.data()), sample.size());
+  const auto back = Base64Decode(b64);
+  CHECK(back.has_value());
+  CHECK(std::string(reinterpret_cast<const char*>(back->data()), back->size()) == sample);
+  CHECK(!Base64Decode("!!!").has_value());
+}
+
+void TestInputMapping() {
+  CHECK(BrowserCodeToX11KeySym("KeyA") == XK_a);
+  CHECK(BrowserCodeToX11KeySym("KeyZ") == XK_z);
+  CHECK(BrowserCodeToX11KeySym("Digit0") == XK_0);
+  CHECK(BrowserCodeToX11KeySym("Digit9") == XK_9);
+  CHECK(BrowserCodeToX11KeySym("Enter") == XK_Return);
+  CHECK(BrowserCodeToX11KeySym("ControlLeft") == XK_Control_L);
+  CHECK(BrowserCodeToX11KeySym("ShiftRight") == XK_Shift_R);
+  CHECK(BrowserCodeToX11KeySym("MetaLeft") == XK_Super_L);
+  CHECK(BrowserCodeToX11KeySym("F12") == XK_F12);
+  CHECK(BrowserCodeToX11KeySym("UnknownKey") == 0);
+
+  CHECK(OpenRemoteButtonToX11(0) == 1);
+  CHECK(OpenRemoteButtonToX11(1) == 2);
+  CHECK(OpenRemoteButtonToX11(2) == 3);
+  CHECK(OpenRemoteButtonToX11(3) == 8);
+  CHECK(OpenRemoteButtonToX11(4) == 9);
+  CHECK(OpenRemoteButtonToX11(5) == 0);
+
+  CHECK(UnicodeCodepointToKeySym('a') == 'a');
+  CHECK(UnicodeCodepointToKeySym(0x4f60) == 0x01004f60u);  // '你'
+  CHECK(UnicodeCodepointToKeySym('\n') == XK_Return);
+  CHECK(UnicodeCodepointToKeySym(7) == 0);
+
+  WheelAccumulator wheel;
+  auto [hx1, vy1] = wheel.Push(0, 60);
+  CHECK(hx1 == 0 && vy1 == 1);
+  auto [hx2, vy2] = wheel.Push(-60, -120);
+  CHECK(hx2 == -1 && vy2 == -2);
+  // Small fractional steps accumulate.
+  auto [hx3, vy3] = wheel.Push(0, 10);
+  CHECK(hx3 == 0 && vy3 == 0);
+  auto [hx4, vy4] = wheel.Push(0, 10);
+  CHECK(hx4 == 0 && vy4 == 0);
+  auto [hx5, vy5] = wheel.Push(0, 10);
+  CHECK(hx5 == 0 && vy5 == 1);
+}
+
+void TestCursorPng() {
+  const uint32_t argb[4] = {0xff123456u, 0x80800000u, 0x00000000u, 0xffffffffu};
+  std::vector<uint8_t> rgba;
+  ArgbPremulToRgba(argb, 4, rgba);
+  CHECK(rgba.size() == 16);
+  CHECK(rgba[0] == 0x12 && rgba[1] == 0x34 && rgba[2] == 0x56 && rgba[3] == 0xff);
+  CHECK(rgba[4] == 255 && rgba[5] == 0 && rgba[6] == 0 && rgba[7] == 0x80);
+  CHECK(rgba[8] == 0 && rgba[9] == 0 && rgba[10] == 0 && rgba[11] == 0);
+
+  const auto png = EncodeRgbaPng(2, 2, rgba.data());
+  CHECK(png.size() > 32);
+  static constexpr uint8_t kSig[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+  CHECK(std::memcmp(png.data(), kSig, 8) == 0);
+}
+
+void TestFfmpegHelpers() {
+  int ow = 0, oh = 0;
+  FitAspectEven(1920, 1080, 1280, 720, ow, oh);
+  CHECK(ow == 1280 && oh == 720);
+  FitAspectEven(1366, 768, 1920, 1080, ow, oh);
+  CHECK(ow == 1366 && oh == 768);
+  FitAspectEven(1365, 767, 1920, 1080, ow, oh);
+  CHECK(ow == 1364 && oh == 766);
+
+  const uint8_t h264_sps[] = {0, 0, 0, 1, 0x67, 0x42, 0, 0, 0, 1, 0x65};
+  const uint8_t h264_idr_only[] = {0, 0, 0, 1, 0x65, 0x88};
+  const uint8_t hevc_vps[] = {0, 0, 0, 1, 0x40, 0x01, 0, 0, 0, 1, 0x26, 0x01};
+  CHECK(StartsWithParameterSets(h264_sps, sizeof(h264_sps), false));
+  CHECK(!StartsWithParameterSets(h264_idr_only, sizeof(h264_idr_only), false));
+  CHECK(StartsWithParameterSets(hevc_vps, sizeof(hevc_vps), true));
+}
+
+void TestDisplaySanitize() {
+  CHECK(SanitizeDisplayId("Virtual-1", 0) == "Virtual-1");
+  CHECK(SanitizeDisplayId("HDMI:0/1", 0) == "HDMI_0_1");
+  CHECK(SanitizeDisplayId("", 2) == "display-2");
+}
+
+}  // namespace
+
+int main() {
+  TestJsonRoundTrip();
+  TestBase64();
+  TestInputMapping();
+  TestCursorPng();
+  TestFfmpegHelpers();
+  TestDisplaySanitize();
+  std::printf("linux_worker_test: all assertions passed\n");
+  return 0;
+}
