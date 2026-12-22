@@ -1,33 +1,250 @@
-# OpenRemote
+<p align="center">
+  <img src="packages/openremote_ui/assets/brand/mark.png" width="88" alt="OpenRemote logo">
+</p>
 
-开源远程桌面客户端和自建服务端。 / Open-source remote desktop client and self-hosted server.
+<h1 align="center">OpenRemote</h1>
 
-疑似漏洞请[私下报告](SECURITY.md)，请勿在公开 Issue 中披露细节。 / [Report suspected vulnerabilities privately](SECURITY.md).
+<p align="center">
+  Control your computers from anywhere. Pair directly on your local network, or run your own server.
+</p>
 
-## 本地运行 / Run locally
+<p align="center">
+  <a href="https://github.com/pepedd864/open-remote-releases/releases/latest"><img src="https://img.shields.io/github/v/release/pepedd864/open-remote-releases?label=release" alt="Latest release"></a>
+  <a href="https://github.com/pepedd864/open-remote/actions/workflows/ci.yml"><img src="https://github.com/pepedd864/open-remote/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-CPAL--1.0-blue" alt="License: CPAL-1.0"></a>
+</p>
 
-安装 Go（版本见 [go.mod](go.mod)）和 Flutter（Dart 版本见 [pubspec.yaml](apps/openremote/pubspec.yaml)）。在仓库根目录启动本地服务。
-Install Go and Flutter with the versions specified above. Start the server from the repository root.
+<p align="center">
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/pepedd864/open-remote-releases/releases/latest">Download</a> ·
+  <a href="#getting-started">Getting started</a> ·
+  <a href="#self-hosting">Self-hosting</a> ·
+  <a href="#building-from-source">Building</a> ·
+  <a href="#contributing">Contributing</a>
+</p>
+
+![A device page with one-click desktop access, tools and quick launch](assets/screenshots/zh/desktop-device.webp)
+
+OpenRemote is an open-source remote desktop for macOS, Windows, Linux, Android, iOS and the web. Two devices on the same network can pair and connect without an account or a server. To reach your computers from elsewhere, host the server yourself.
+
+> [!NOTE]
+> OpenRemote is under active development and has not reached 1.0. Update both devices together where you can. The interface is available in English and Chinese. The screenshots currently show the Chinese version.
+
+## Features
+
+**Remote desktop**
+
+- Native screen capture with hardware encoding and decoding. H.264, H.265 and AV1 are negotiated according to what both devices support.
+- Direct connections whenever the network allows, with automatic fallback to your relay.
+- Multiple monitors, separate windows for individual remote apps, and virtual displays for computers without a screen.
+- System audio, clipboard sync and remote microphone.
+
+**Beyond the desktop**
+
+- File transfer between your devices.
+- Remote terminal sessions that keep running after you disconnect.
+- Port mapping to reach services on a remote machine.
+- Remote assistance with a device ID and verification code.
+- Use another device as a wireless second display.
+
+**Made for phones and tablets**
+
+- Direct touch or pointer mode, with an on-screen mouse and keyboard.
+- Custom key layouts, including a WASD preset for games.
+- External keyboard and mouse support.
+
+**Under your control**
+
+- Approve each incoming connection, or skip approval for devices you choose.
+- Hide the remote screen while you work and lock it when you leave.
+- Self-hosted accounts, signaling and relay, with a web admin console.
+
+Available features depend on the two platforms involved. See [Platform support](#platform-support).
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/zh/desktop-lan-pairing.webp" alt="Pairing with a nearby device on the local network"></td>
+    <td width="50%"><img src="assets/screenshots/zh/desktop-assistance.webp" alt="Remote assistance with a device ID and verification code"></td>
+  </tr>
+  <tr>
+    <td align="center">Local network pairing</td>
+    <td align="center">Remote assistance</td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="25%"><img src="assets/screenshots/zh/ios-devices.webp" alt="Device list on iPhone"></td>
+    <td width="25%"><img src="assets/screenshots/zh/ios-session-menu.webp" alt="Session menu on iPhone"></td>
+    <td width="25%"><img src="assets/screenshots/zh/ios-game-keys.webp" alt="WASD game keys on iPhone"></td>
+    <td width="25%"><img src="assets/screenshots/zh/ios-key-editor.webp" alt="Key layout editor on iPhone"></td>
+  </tr>
+  <tr>
+    <td align="center">Devices</td>
+    <td align="center">Session menu</td>
+    <td align="center">Game keys</td>
+    <td align="center">Layout editor</td>
+  </tr>
+</table>
+
+<sub>Screenshots use sample devices. Session images come from the app's built-in demo.</sub>
+
+## Platform support
+
+| Platform | Control other devices | Be controlled | Package |
+| --- | :---: | :---: | --- |
+| macOS 12 or later | ✅ | ✅ | Apple silicon |
+| Windows | ✅ | ✅ | x64 |
+| Linux | ✅ | ✅ X11 only | x64 `.deb` |
+| Android 7.0 or later | ✅ | — | APK |
+| iOS / iPadOS 15 or later | ✅ | — | Unsigned IPA, requires your own signing |
+| Web | ✅ | — | Served by your own server |
+
+Linux is the newest desktop platform and has had less testing than macOS and Windows.
+
+## Getting started
+
+### Install
+
+Download the package for your platform from [Releases](https://github.com/pepedd864/open-remote-releases/releases/latest). On macOS, you can also use Homebrew:
+
+```sh
+brew tap pepedd864/open-remote https://github.com/pepedd864/open-remote-releases.git
+brew install --cask open-remote
+```
+
+### Connect on your local network
+
+No account or server is needed.
+
+1. Open OpenRemote on both devices and allow local network access.
+2. Choose **LAN pairing** and select the computer you want to control. On Linux, or if the computer is not listed, enter its address manually.
+3. Check that both devices show the same six digits, then confirm on each.
+4. On the computer being controlled, grant the screen recording and input permissions requested by the system.
+
+Each connection asks for approval by default. You can turn this off for individual paired devices.
+
+### Connect from anywhere
+
+[Set up a server](#self-hosting), enter its address in OpenRemote on each device and sign in to the same account. Your computers then appear in the device list.
+
+## Self-hosting
+
+The server handles accounts, the device list and signaling. A separate TURN relay carries traffic only when a direct connection is not possible.
+
+You need a Linux host with Docker, a public IPv4 address, and two domain names pointing to it: one for the server and one for the relay.
+
+```sh
+git clone https://github.com/pepedd864/open-remote.git
+cd open-remote/deploy
+cp .env.example .env
+
+# Run twice. Use a different value for each of the two secrets in .env.
+docker build -t open-remote ..
+docker run --rm open-remote generate-secret
+```
+
+Edit `.env` with your domains, public IP address, the two secrets, and SMTP settings for account verification emails. Then start the services:
+
+```sh
+docker compose up -d --build
+```
+
+Open these ports in your firewall:
+
+| Port | Protocol | Used for |
+| --- | --- | --- |
+| 80, 443 | TCP | HTTPS and certificates |
+| 3478 | TCP and UDP | STUN / TURN |
+| 49160–49259 | UDP | Relayed traffic |
+
+The admin console is at `https://<your-domain>/admin`. List administrator emails in `OPENREMOTE_ADMIN_EMAILS`. Administrators must turn on two-step verification in the app first.
+
+Upgrading from an older server? Settings now use the `OPENREMOTE_` prefix and the old names are no longer read. Rename them to match [`.env.example`](deploy/.env.example) and keep their values.
+
+The server records source IP addresses for sign-ins and connections. Audit records are kept for 90 days by default. Tell your users about this if you run a server for other people.
+
+## Security
+
+- Media and data travel over WebRTC, encrypted with DTLS and SRTP between the two devices. The relay forwards encrypted packets.
+- For account connections, the signaling server helps the devices establish trust. Only use a server run by someone you trust.
+- Anyone with access to a paired device or your account may be able to request a connection. Keep approval on for computers that hold sensitive data.
+
+Please report suspected vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
+
+## Command line
+
+The desktop app includes the `open-remote` command, useful for scripts and automation:
+
+```sh
+open-remote ctl devices
+open-remote ctl connect "Mac mini"
+open-remote ctl screenshot -o screen.png
+open-remote ctl disconnect
+```
+
+Run `open-remote ctl -h` for the full list. The app must be running.
+
+## How it works
+
+```mermaid
+flowchart LR
+  V[Controlling device] <-->|Signaling| S[Your server]
+  S <-->|Signaling| H[Controlled computer]
+  V <==>|Direct WebRTC connection| H
+  V <-.->|Fallback| R[TURN relay]
+  R <-.-> H
+```
+
+On a local network, paired devices exchange signaling directly and need neither the server nor the relay.
+
+The apps are built with Flutter, using native Swift, C++ and Kotlin code for capture, encoding, rendering and input. The transport and server are written in Go on top of [Pion WebRTC](https://github.com/pion/webrtc).
+
+| Path | Contents |
+| --- | --- |
+| [`apps/openremote`](apps/openremote) | Client app for all platforms |
+| [`packages/openremote_native`](packages/openremote_native) | Native capture, codecs, rendering and input |
+| [`packages/openremote_ui`](packages/openremote_ui) | Design system and shared components |
+| [`packages/openremote_client`](packages/openremote_client) | Dart client for the server API |
+| [`cmd`](cmd), [`internal`](internal) | Go server, relay, transport and command line |
+| [`deploy`](deploy) | Docker Compose and Linux service examples |
+
+## Building from source
+
+Install [Go](https://go.dev/dl/) (version in [`go.mod`](go.mod)), [Flutter](https://docs.flutter.dev/get-started/install) (Dart version in [`pubspec.yaml`](apps/openremote/pubspec.yaml)) and your platform's native toolchain.
+
+Start a local server at `http://127.0.0.1:8080`:
 
 ```sh
 go run ./cmd/open-remote signal -account-dir .build/accounts
 ```
 
-在第二个终端从仓库根目录运行桌面客户端。 / Run the desktop client from the root in another terminal.
+In another terminal, run the client:
 
 ```sh
 ./scripts/fetch-fonts.sh
 cd apps/openremote
 flutter pub get --enforce-lockfile
-flutter run -d macos
+flutter run -d macos    # or windows, linux, or a connected phone
 ```
 
-Web 构建请在下载字体后从根目录执行 `./scripts/build-web.sh`。 / For the web client, fetch fonts and run `./scripts/build-web.sh` from the root.
+Before the first mobile build, run `scripts/build-android-core.sh` or `scripts/build-ios-core.sh`. Linux and Windows builds use FFmpeg, prepared by `scripts/build-linux-ffmpeg.sh` and `scripts/build-windows-ffmpeg.sh`. To build the web client, run `scripts/build-web.sh`.
 
-## 自建服务升级 / Upgrading a self-hosted server
+Run the tests with `go test ./...` from the repository root and `flutter test` from `apps/openremote`.
 
-升级前请核对 [部署示例](deploy/.env.example) 中的密钥、邮件和管理员变量名。旧前缀已停用，请将对应变量改用 `OPENREMOTE_` 前缀，保留原值。
+## Contributing
 
-Before upgrading, check the secret, mail and administrator settings against the [deployment example](deploy/.env.example). The old prefix is no longer read. Rename those variables to use `OPENREMOTE_` and keep their values.
+Bug reports, feature ideas and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) before you start. For larger changes, open an issue first so the approach can be discussed.
 
-[CPAL-1.0](LICENSE) · [署名 / Attribution](NOTICE) · [第三方许可 / Third-party licenses](THIRD_PARTY.md) · [参与贡献 / Contributing](CONTRIBUTING.md)
+When reporting a bug, include the app version and operating system of both devices. Remove device IDs, codes and private content from screenshots and logs.
+
+## License
+
+OpenRemote is licensed under the [Common Public Attribution License 1.0](LICENSE) (CPAL-1.0). You may use, modify and distribute it, including commercially. Modified versions that you distribute, or offer to others over a network, must make their source available and keep the attribution described in [NOTICE](NOTICE).
+
+Third-party components keep their own licenses. See [THIRD_PARTY.md](THIRD_PARTY.md).
