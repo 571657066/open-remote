@@ -186,20 +186,7 @@ class _OpenRemoteAppState extends State<OpenRemoteApp> {
     super.initState();
     if (state.supportsLan) installLanDialogs(state);
     if (kReleaseMode && !AppState.demoMode) {
-      bool? running;
-      void syncUpdates() {
-        final enabled = !state.supportsLan || state.loggedIn;
-        if (running == enabled) return;
-        running = enabled;
-        if (enabled) {
-          state.updates.start();
-        } else {
-          state.updates.pause();
-        }
-      }
-
-      state.addListener(syncUpdates);
-      syncUpdates();
+      state.updates.start();
     }
     state.approveDeviceTool = (tool) async {
       final context = rootNavigatorKey.currentContext;

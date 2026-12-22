@@ -219,6 +219,16 @@ class ReleaseUpdates extends ChangeNotifier {
   static final _tagPattern = RegExp(
     r'^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$',
   );
+  // Builds up to 0.3.0 look for, and cache, the APK under this name.
+  static const _legacyApk = 'open-remote-android-preview.apk';
+  static const _checkInterval = Duration(hours: 2);
+  static const _checkRetries = [
+    Duration(minutes: 5),
+    Duration(minutes: 15),
+    Duration(minutes: 30),
+    Duration(hours: 1),
+    _checkInterval,
+  ];
   static const _retryBackoffs = [
     Duration(seconds: 1),
     Duration(seconds: 2),
@@ -239,6 +249,8 @@ class ReleaseUpdates extends ChangeNotifier {
   final bool includePreviews;
   final Uri? _customBaseUri;
   Timer? _timer;
+  bool _polling = false;
+  int _checkFailures = 0;
   Future<void>? _pending;
   Future<void>? _previousCleanup;
   bool _disposed = false;
@@ -286,7 +298,7 @@ class ReleaseUpdates extends ChangeNotifier {
       : switch (_platform) {
           TargetPlatform.macOS => 'open-remote-macos-arm64.zip',
           TargetPlatform.windows => 'open-remote-windows-x64.zip',
-          TargetPlatform.android => 'open-remote-android-preview.apk',
+          TargetPlatform.android => 'open-remote-android.apk',
           TargetPlatform.linux =>
             _linuxAutoInstall ? 'open-remote-linux-x64.deb' : null,
           _ => null,
@@ -338,21 +350,26 @@ class ReleaseUpdates extends ChangeNotifier {
     return _openExternalUrl(uri);
   }
 
-  void pause() {
-    _timer?.cancel();
-    _timer = null;
-  }
-
   void start() {
-    if (!supported || _timer != null) return;
+    if (!supported || _polling) return;
+    _polling = true;
     if (canDownload || isLinux) {
       if (_installer.previousInstallFailed) {
         _setTransfer(UpdateTransfer.failed, 'update_install_failed');
       }
       _previousCleanup = _installer.cleanPreviousDownload();
     }
-    unawaited(check());
-    _timer = Timer.periodic(const Duration(days: 1), (_) => unawaited(check()));
+    unawaited(_poll());
+  }
+
+  /// GitHub is often briefly unreachable, so a failed check is repeated soon.
+  Future<void> _poll() async {
+    await check();
+    if (_disposed) return;
+    final delay = _checkFailures == 0
+        ? _checkInterval
+        : _checkRetries[(_checkFailures - 1).clamp(0, _checkRetries.length - 1)];
+    _timer = Timer(delay, () => unawaited(_poll()));
   }
 
   Future<void> check() {
@@ -444,6 +461,7 @@ class ReleaseUpdates extends ChangeNotifier {
         }
       }
       if (_disposed) return;
+      _checkFailures = 0;
       // Keep a prepared installer pinned unless the feed explicitly
       // withdraws it or raises the minimum beyond its version.
       final prepared = _policyVersion(_downloadTag);
@@ -487,6 +505,7 @@ class ReleaseUpdates extends ChangeNotifier {
       }
     } catch (_) {
       if (_disposed) return;
+      _checkFailures++;
       status = _archive == null ? UpdateStatus.unavailable : previousStatus;
     }
     notifyListeners();
@@ -994,6 +1013,17 @@ class ReleaseUpdates extends ChangeNotifier {
     if (asset == null) return;
     final dir = _download ?? await _installer.existingDownloadDirectory();
     if (dir == null || !await dir.exists()) return;
+    if (isAndroid) {
+      for (final name in const [
+        _legacyApk,
+        '$_legacyApk.part',
+        '$_legacyApk.part.json',
+      ]) {
+        await _deleteFile(File.fromUri(dir.uri.resolve(name)));
+      }
+      await _removeIfEmpty(dir);
+      if (!await dir.exists()) return;
+    }
     final finalFile = File.fromUri(dir.uri.resolve(asset));
     final partFile = File.fromUri(dir.uri.resolve('$asset.part'));
     final metaFile = File.fromUri(dir.uri.resolve('$asset.part.json'));

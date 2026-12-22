@@ -264,7 +264,7 @@ class MainActivity : FlutterActivity() {
             val updates = File(cacheDir, "openremote-updates").canonicalFile
             val apk = path?.let { File(it).canonicalFile }
             if (apk == null || !apk.path.startsWith(updates.path + File.separator) ||
-                apk.name != "open-remote-android-preview.apk" || !apk.isFile
+                apk.name != "open-remote-android.apk" || !apk.isFile
             ) {
                 result.error("update_invalid_package", null, null)
                 return
