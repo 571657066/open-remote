@@ -33,6 +33,14 @@ enum VirtualDisplayGeometry {
     return nil
   }
 
+  /// The first serial at or after `first` that no online display uses. Zero
+  /// means "unspecified" to macOS and is never returned.
+  static func freeSerial(from first: UInt32, taken: Set<UInt32>) -> UInt32 {
+    var serial = max(1, first)
+    while taken.contains(serial) { serial = max(1, serial &+ 1) }
+    return serial
+  }
+
   static func canRepresent(_ width: Int, _ height: Int, systemScale: Int) -> Bool {
     guard (320...16384).contains(width), (240...16384).contains(height),
       systemScale == 100 || systemScale == 200 else { return false }

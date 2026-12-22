@@ -257,7 +257,7 @@ final class ScreenStreamer: NSObject, SCStreamOutput, SCStreamDelegate {
   }
 
   private func fittedSize(_ target: SCDisplay, limitWidth: Int, limitHeight: Int) -> (Int, Int) {
-    let mode = CGDisplayCopyDisplayMode(target.displayID)
+    let mode = VirtualDisplay.shared.extent(target.displayID)
     // Native pixels (Retina), not points. The original-size preset on a
     // managed virtual screen follows its logical desktop.
     let nativeWidth = max(target.width, mode?.pixelWidth ?? 0)

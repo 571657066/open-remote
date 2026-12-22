@@ -220,7 +220,7 @@ extension RemoteHostSession {
       else { return reject("该显示器不支持此设置") }
       priorConfiguration = config
       if systemScale != 0 {
-        guard scale == 0, let mode = DisplayModes.current(display) else {
+        guard scale == 0, let mode = manager.extent(display) else {
           return reject("无法读取虚拟屏当前模式")
         }
         let pixels = sizeValid ? (width, height) : (mode.pixelWidth, mode.pixelHeight)

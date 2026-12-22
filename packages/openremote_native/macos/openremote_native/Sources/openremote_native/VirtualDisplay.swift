@@ -51,7 +51,11 @@ final class VirtualDisplay {
   private static let candidateRates = [240, 200, 180, 165, 144, 120, 100, 90, 75, 60, 50, 30, 24]
   static let advertisedRatesMilliHz = candidateRates.map { $0 * 1000 }
   private var entries: [CGDirectDisplayID: Entry] = [:]
+  // WindowServer refuses a second display with the same vendor, product and
+  // serial, even from another process.
   private static var nextSerial: UInt32 = 1
+  private static let vendorID: UInt32 = 0x4F52
+  private static let productID: UInt32 = 0x5644
 
   struct Configuration: Equatable, Codable {
     var width: Int
@@ -134,6 +138,26 @@ final class VirtualDisplay {
   func configuration(_ id: CGDirectDisplayID) -> Configuration? { entries[id]?.configuration }
   func name(_ id: CGDirectDisplayID) -> String? { entries[id]?.name }
   func identifier(_ id: CGDirectDisplayID) -> String? { entries[id]?.identifier }
+
+  struct Extent {
+    let width: Int, height: Int, pixelWidth: Int, pixelHeight: Int
+  }
+
+  /// The size of a display. When a recreated virtual display is joined by
+  /// another one, running processes lose its mode for good: CoreGraphics
+  /// returns nil until the display is replaced. Its bounds and our own
+  /// record of the scale stay valid.
+  func extent(_ id: CGDirectDisplayID) -> Extent? {
+    if let mode = DisplayModes.current(id) {
+      return Extent(width: mode.width, height: mode.height, pixelWidth: mode.pixelWidth, pixelHeight: mode.pixelHeight)
+    }
+    guard let backing = configuration(id)?.backingScale else { return nil }
+    let bounds = CGDisplayBounds(id)
+    let width = Int(bounds.width), height = Int(bounds.height)
+    guard width > 0, height > 0 else { return nil }
+    return Extent(width: width, height: height, pixelWidth: width * backing, pixelHeight: height * backing)
+  }
+
   func displayID(for identifier: String) -> CGDirectDisplayID? {
     entries.first { $0.value.identifier == identifier }?.key
   }
@@ -267,37 +291,55 @@ final class VirtualDisplay {
     let singleMode = fixedMode || logicalHeight > logicalWidth ||
       !isStandardLandscape(pixelWidth, pixelHeight) ||
       min(pixelWidth, pixelHeight) < 1080
-    let serial = restoringSerial ?? Self.nextSerial
-    if restoringSerial == nil { Self.nextSerial &+= 1 }
     let boundsCandidates: [(Int, Int)] = singleMode
       ? [(pixelWidth, pixelHeight)]
       : [(Self.maximumDimension, Self.maximumDimension), (8192, 8192)]
         .filter { pixelWidth <= $0.0 && pixelHeight <= $0.1 }
-    for (maxWide, maxHigh) in boundsCandidates {
-      let descriptor = descriptorClass.init()
-      descriptor.setValue(DispatchQueue.main, forKey: "queue")
-      descriptor.setValue(name, forKey: "name")
-      descriptor.setValue(maxWide, forKey: "maxPixelsWide")
-      descriptor.setValue(maxHigh, forKey: "maxPixelsHigh")
-      let physicalSize = physicalSizeMillimeters(
-        pixelWidth: pixelWidth, pixelHeight: pixelHeight, fixedMode: fixedMode)
-      descriptor.setValue(NSValue(size: physicalSize), forKey: "sizeInMillimeters")
-      descriptor.setValue(0x4F52, forKey: "vendorID")
-      descriptor.setValue(0x5644, forKey: "productID")
-      descriptor.setValue(serial, forKey: "serialNum")
-      guard let object = Self.make(displayClass, "initWithDescriptor:", descriptor) else { continue }
-      var config = initial
-      if !Self.apply(config, maxPixelsWide: maxWide, maxPixelsHigh: maxHigh, to: object, singleMode: singleMode) {
-        guard allowNonHiDPIFallback, config.hiDPI else { continue }
-        config.hiDPI = false
-        guard Self.apply(config, maxPixelsWide: maxWide, maxPixelsHigh: maxHigh, to: object, singleMode: singleMode) else { continue }
+    // Another process can claim a serial between the check and the creation.
+    for _ in 0..<(restoringSerial == nil ? 4 : 1) {
+      let serial = restoringSerial ?? takeSerial()
+      var refused = true
+      for (maxWide, maxHigh) in boundsCandidates {
+        let descriptor = descriptorClass.init()
+        descriptor.setValue(DispatchQueue.main, forKey: "queue")
+        descriptor.setValue(name, forKey: "name")
+        descriptor.setValue(maxWide, forKey: "maxPixelsWide")
+        descriptor.setValue(maxHigh, forKey: "maxPixelsHigh")
+        let physicalSize = physicalSizeMillimeters(
+          pixelWidth: pixelWidth, pixelHeight: pixelHeight, fixedMode: fixedMode)
+        descriptor.setValue(NSValue(size: physicalSize), forKey: "sizeInMillimeters")
+        descriptor.setValue(vendorID, forKey: "vendorID")
+        descriptor.setValue(productID, forKey: "productID")
+        descriptor.setValue(serial, forKey: "serialNum")
+        guard let object = Self.make(displayClass, "initWithDescriptor:", descriptor) else { continue }
+        if (object.value(forKey: "displayID") as? NSNumber)?.uint32Value ?? 0 != 0 { refused = false }
+        var config = initial
+        if !Self.apply(config, maxPixelsWide: maxWide, maxPixelsHigh: maxHigh, to: object, singleMode: singleMode) {
+          guard allowNonHiDPIFallback, config.hiDPI else { continue }
+          config.hiDPI = false
+          guard Self.apply(config, maxPixelsWide: maxWide, maxPixelsHigh: maxHigh, to: object, singleMode: singleMode) else { continue }
+        }
+        guard
+          let id = (object.value(forKey: "displayID") as? NSNumber)?.uint32Value, id != 0
+        else { continue }
+        return (object, id, config, maxWide, maxHigh, serial)
       }
-      guard
-        let id = (object.value(forKey: "displayID") as? NSNumber)?.uint32Value, id != 0
-      else { continue }
-      return (object, id, config, maxWide, maxHigh, serial)
+      // A rejected mode would fail again under any other serial.
+      if !refused { return nil }
     }
     return nil
+  }
+
+  private static func takeSerial() -> UInt32 {
+    var count: UInt32 = 0
+    var displays = [CGDirectDisplayID](repeating: 0, count: 32)
+    if CGGetOnlineDisplayList(32, &displays, &count) != .success { count = 0 }
+    let taken = Set(displays.prefix(Int(count)).filter {
+      CGDisplayVendorNumber($0) == vendorID && CGDisplayModelNumber($0) == productID
+    }.map(CGDisplaySerialNumber))
+    let serial = VirtualDisplayGeometry.freeSerial(from: nextSerial, taken: taken)
+    nextSerial = serial &+ 1
+    return serial
   }
 
   /// macOS expresses UI scaling as a logical resolution, with a 2× HiDPI backing store.
@@ -557,12 +599,14 @@ extension VirtualDisplay {
     if Self.needed && ids.isEmpty { _ = create() }
     var screens = [SavedScreen]()
     for id in ids + Self.online.filter({ !contains($0) && Self.isUsable($0) }) {
-      guard let key = identity(id), let current = DisplayModes.current(id) else { return false }
-      let rate = DisplayModes.Timing(current)?.refreshMilliHz ?? 0
-      let config = configuration(id)?.observed(width: current.width, height: current.height,
-        pixelWidth: current.pixelWidth, rate: rate)
+      guard let key = identity(id), let extent = extent(id) else { return false }
+      let current = DisplayModes.current(id)
+      let rate = current.map { DisplayModes.Timing($0)?.refreshMilliHz ?? 0 } ??
+        configuration(id)?.refreshMilliHz ?? 0
+      let config = configuration(id)?.observed(width: extent.width, height: extent.height,
+        pixelWidth: extent.pixelWidth, rate: rate)
       screens.append(SavedScreen(key: key, serial: CGDisplaySerialNumber(id), config: config,
-        mode: DisplayModes.id(current), rate: rate, origin: CGDisplayBounds(id).origin,
+        mode: current.map(DisplayModes.id) ?? "", rate: rate, origin: CGDisplayBounds(id).origin,
         primary: id == CGMainDisplayID()))
     }
     guard screens.contains(where: { $0.primary }) else { return false }
