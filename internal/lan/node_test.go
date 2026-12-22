@@ -195,7 +195,7 @@ func TestPairedSession(t *testing.T) {
 	}
 	must("viewer", "waiting")
 	req := must("host", "request")
-	if req.Account || !req.LAN || req.Source != a.self.ID {
+	if req.Account || req.Verified || !req.LAN || req.Source != a.self.ID {
 		t.Fatal("wrong trust scope")
 	}
 	if e = sig.Write(ctx, host, message{Kind: "approval", Mode: proto.ModeView, Audio: true}); e != nil {
@@ -259,6 +259,56 @@ func TestPairedSession(t *testing.T) {
 		t.Fatal("revocation failed")
 	}
 }
+func TestPairedServiceRequests(t *testing.T) {
+	for _, mode := range []string{proto.ModeControl, proto.ModeView, proto.ModeFiles, proto.ModeTerminal} {
+		t.Run(mode, func(t *testing.T) {
+			a, b := fixtureFor(t, "a"), fixtureFor(t, "b")
+			pairFixtures(t, a, b, true)
+			b.mu.Lock()
+			b.automatic[a.self.ID] = true
+			b.mu.Unlock()
+			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+			defer cancel()
+			host, err := sig.DialAuthorized(ctx, b.origin, "account/"+roleFor(mode), b.hostToken)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer host.CloseNow()
+			if err = sig.Write(ctx, host, message{Kind: "register", Source: a.self.ID, Device: &proto.Device{ID: b.self.ID, Accepts: true}}); err != nil {
+				t.Fatal(err)
+			}
+			if ready, err := sig.Read(ctx, host); err != nil || ready.Kind != "ready" {
+				t.Fatal(ready, err)
+			}
+			pair, _ := a.peer(b.self.ID)
+			viewer, err := sig.DialAuthorized(ctx, a.origin, "controller", pair.token)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer viewer.CloseNow()
+			if err = sig.Write(ctx, viewer, message{Kind: "join", Source: a.self.ID, Target: b.self.ID, Mode: mode, Profile: "balanced"}); err != nil {
+				t.Fatal(err)
+			}
+			if waiting, err := sig.Read(ctx, viewer); err != nil || waiting.Kind != "waiting" {
+				t.Fatal(waiting, err)
+			}
+			req, err := sig.Read(ctx, host)
+			if err != nil || req.Kind != "request" || req.Mode != mode || req.Source != a.self.ID || !req.LAN || !req.Verified || req.Account || req.Assist {
+				t.Fatalf("wrong pairing or mode: %+v, %v", req, err)
+			}
+			if err = sig.Write(ctx, host, message{Kind: "approval", Mode: mode, Files: mode == proto.ModeFiles}); err != nil {
+				t.Fatal(err)
+			}
+			if accepted, err := sig.Read(ctx, viewer); err != nil || accepted.Kind != "accepted" || accepted.Mode != mode || accepted.Files != (mode == proto.ModeFiles) {
+				t.Fatal(accepted, err)
+			}
+			if accepted, err := sig.Read(ctx, host); err != nil || accepted.Kind != "accepted" || accepted.Mode != mode {
+				t.Fatal(accepted, err)
+			}
+		})
+	}
+}
+
 func TestServicesBoundToPair(t *testing.T) {
 	a, b := fixtureFor(t, "a"), fixtureFor(t, "b")
 	request := command{ID: b.self.ID, Operation: "profile", Ref: "1"}

@@ -185,13 +185,14 @@ extension LanState on AppState {
   Future<void> _prepareLan(String role, String id) async {
     final device = client.device;
     final token = lan.hostToken;
+    final pairing = lan.paired[id];
     final key = role == 'terminal' ? 'terminal:$id' : role;
     if (_disposed ||
         _quitting ||
         device == null ||
         !lan.ready ||
         !ORRemote.supported ||
-        !lan.paired.containsKey(id) ||
+        pairing == null ||
         _lanWorkers.containsKey(key) ||
         !_startingLan.add(key)) {
       return;
@@ -200,7 +201,7 @@ extension LanState on AppState {
         !_disposed &&
         !_quitting &&
         lan.hostToken == token &&
-        lan.paired.containsKey(id);
+        identical(lan.paired[id], pairing);
     try {
       if (role == 'host') {
         // A resident agent registers again only after the native host-clean
@@ -260,6 +261,14 @@ extension LanState on AppState {
           if (_lanWorkers[key] != process) return;
           final rid = 'lan:${e['id']}';
           if (e['kind'] == 'request') {
+            if (!valid() || e['source'] != id || e['assist'] == true || e['account'] == true) {
+              process.stop();
+              return;
+            }
+            if (role == 'files' && HostService.files.canAccept(e, local: true)) {
+              process.send({'kind': 'approval', 'mode': 'files'});
+              return;
+            }
             final peer = e['requester'] as Map?;
             final name = peer?['name'] as String? ?? '';
             final platform = peer?['platform'] as String? ?? '';
@@ -276,10 +285,10 @@ extension LanState on AppState {
             } else {
               pending.add(rid);
               unawaited(
-                requestTerminalAccess(rid, name, platform, local: true).then((
+                requestTerminalAccess(rid, e, local: true).then((
                   answer,
                 ) {
-                  if (_lanWorkers[key] == process && pending.contains(rid)) {
+                  if (valid() && _lanWorkers[key] == process && pending.contains(rid)) {
                     process.send({
                       'kind': 'decision',
                       'id': e['id'],
@@ -308,7 +317,7 @@ extension LanState on AppState {
       process.send({
         'token': token,
         'device': {...device.toJson(), 'accepts': true},
-        if (role == 'terminal') ...{'user': lan.paired[id]!.pin, 'source': id},
+        if (role == 'terminal') ...{'user': pairing.pin, 'source': id},
       });
     } on TimeoutException {
       // The controller will receive a busy response if cleanup takes too long.

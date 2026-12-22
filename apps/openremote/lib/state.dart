@@ -131,7 +131,6 @@ class AppState extends ChangeNotifier {
   static const _serverKey = 'connection.server';
   static const _sessionKey = 'connection.session';
   static const _deviceKey = 'device.id';
-  static const _approvalKey = 'host.requireApproval';
   static const _privacyKey = 'host.privacyScreen';
   static const _lockKey = 'host.lockOnEnd';
   static const _preferRelayKey = 'network.preferRelay';
@@ -264,7 +263,6 @@ class AppState extends ChangeNotifier {
   FilesProcess? _terminalHost;
   final _terminalRequests = <String, ({IncomingRequest request, Completer<bool> answer})>{};
   final _terminalPeers = <String, String>{};
-  bool _requireApproval = true;
   FilesProcess? _filesHost;
   Timer? _filesRetry;
   int _filesEpoch = 0;
@@ -273,17 +271,6 @@ class AppState extends ChangeNotifier {
 
   IncomingRequest? get incomingFilesRequest =>
       _filesRequest ?? _lanFilesRequest;
-
-  /// When enabled, devices on the same account need approval to view or
-  /// control this device.
-  bool get requireApproval => _requireApproval;
-  set requireApproval(bool v) {
-    _set(() => _requireApproval = v);
-    SharedPreferences.getInstance().then(
-      (p) => p.setBool(_approvalKey, v),
-      onError: (Object _) => false,
-    );
-  }
 
   bool _hostPrivacy = false;
   bool _hostLockOnEnd = false;
@@ -490,7 +477,6 @@ class AppState extends ChangeNotifier {
       name: localDeviceName(),
       platform: localPlatform(),
     );
-    _requireApproval = prefs?.getBool(_approvalKey) ?? true;
     _hostPrivacy = prefs?.getBool(_privacyKey) ?? false;
     _hostLockOnEnd = prefs?.getBool(_lockKey) ?? false;
     _preferRelay = prefs?.getBool(_preferRelayKey) ?? false;

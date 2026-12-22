@@ -48,7 +48,7 @@ List<(String, String)> deviceSpecs(S s, MockDevice d) {
   ];
 }
 
-/// Phone "设备详情": name (tap to rename), hardware, open home, delete.
+/// Phone device details with management actions below the hardware.
 class DeviceInfoPage extends StatelessWidget {
   const DeviceInfoPage({super.key, required MockDevice device, this.onOpenHome}) : initial = device;
 
@@ -101,7 +101,6 @@ class DeviceInfoPage extends StatelessWidget {
                     ),
                   ],
                 ),
-                LanInfo(device),
                 const SizedBox(height: ORSpace.lg),
                 ORListGroup(children: [for (final (k, v) in deviceSpecs(s, device)) kv(k, v)]),
                 if (!g.lanOnly(device.id) && serverVersion != null)
@@ -113,16 +112,27 @@ class DeviceInfoPage extends StatelessWidget {
                     onTap: onOpenHome ?? () => Navigator.of(context).maybePop(),
                   ),
                 ],
-                const SizedBox(height: ORSpace.lg),
-                if (!g.lanOnly(device.id)) ORCardButton(
-                  label: s.deleteDevice,
-                  destructive: true,
-                  onTap: () async {
-                    if (await showDeleteDeviceDialog(context, device) && context.mounted) {
-                      Navigator.of(context).popUntil((r) => r.isFirst);
-                    }
-                  },
-                ),
+                if (!g.lanOnly(device.id)) ...[
+                  const SizedBox(height: ORSpace.lg),
+                  ORCardButton(
+                    label: s.deleteDevice,
+                    destructive: true,
+                    onTap: () async {
+                      if (await showDeleteDeviceDialog(context, device) && context.mounted) {
+                        Navigator.of(context).popUntil((r) => r.isFirst);
+                      }
+                    },
+                  ),
+                ],
+                if (lanDeviceAction(context, device, phone: true) case final action?) ...[
+                  const SizedBox(height: ORSpace.lg),
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: action,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

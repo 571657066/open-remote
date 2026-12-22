@@ -41,7 +41,7 @@ class LanPeer {
   LanPeer(this.id, this.name, this.platform, this.pin);
   final String id, name, platform, pin;
   String? address, alias, token;
-  bool automatic = false, trusted = false;
+  bool trusted = false;
   // Only authenticated probes supply occupancy. Never persist a busy flag.
   String usage = '';
   bool get localSession => online && usage == 'lan';
@@ -69,7 +69,6 @@ class LanPeer {
   LanJson get saved => {
     ...identity,
     'alias': ?alias,
-    'automatic': automatic,
     'address': ?address,
     'details': ?details?.toJson(),
     'wake': ?wake,
@@ -198,7 +197,6 @@ class LanDirectory with WidgetsBindingObserver {
         final p = LanPeer.parse(data);
         if (p == null || p.id == d.id) continue;
         p.alias = data['alias'] as String?;
-        p.automatic = data['automatic'] == true;
         p.address = data['address'] as String?;
         p.details = DeviceDetails.fromJson(data['details']);
         p.wake = data['wake'] as LanJson?;
@@ -447,7 +445,7 @@ class LanDirectory with WidgetsBindingObserver {
         reportUsage(_usage);
         for (final p in paired.values) {
           p.token = (e['bindings'] as Map)[p.id] as String?;
-          _setAuto(p);
+          _authorizePair(p);
         }
         unawaited(_discover());
         _poll?.cancel();
@@ -508,7 +506,7 @@ class LanDirectory with WidgetsBindingObserver {
         paired[d.id] = d;
         unawaited(_profile(d));
         pairing = null;
-        _setAuto(d);
+        _authorizePair(d);
         unawaited(_save());
         _probe();
       case 'failed':
@@ -560,7 +558,6 @@ class LanDirectory with WidgetsBindingObserver {
     if (p != null) {
       p.token = null;
       p.trusted = false;
-      p.automatic = false;
     }
     unawaited(_save());
     changed();
@@ -572,16 +569,13 @@ class LanDirectory with WidgetsBindingObserver {
     changed();
   }
 
-  void automatic(LanPeer p, bool value) {
-    if (paired[p.id] != p) return;
-    p.automatic = value;
-    _setAuto(p);
-    unawaited(_save());
-    changed();
+  // A binding is issued by the local helper for a saved or newly confirmed
+  // pair. A discovery result alone must never grant access.
+  void _authorizePair(LanPeer peer) {
+    if (peer.token == null || paired[peer.id] != peer) return;
+    _bridge?.send({'kind': 'auto', 'id': peer.id, 'allow': true});
   }
 
-  void _setAuto(LanPeer p) =>
-      _bridge?.send({'kind': 'auto', 'id': p.id, 'allow': p.automatic});
   Future<void> _save() async {
     if (!await _prefs.setStringList(_store, [
           for (final p in paired.values) jsonEncode(p.saved),

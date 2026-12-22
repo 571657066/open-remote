@@ -260,7 +260,7 @@ func (n *node) incoming(c *wire, p identity, h hello) error {
 	n.mu.Lock()
 	auto := n.automatic[p.ID]
 	n.mu.Unlock()
-	req := message{Kind: "request", LAN: true, Verified: (auto || approved != "") && role == "host", Mode: h.Mode, Profile: h.Profile, Source: p.ID, Requester: &proto.DeviceLabel{Name: p.Name, Platform: p.Platform}}
+	req := message{Kind: "request", LAN: true, Verified: auto || approved != "", Mode: h.Mode, Profile: h.Profile, Source: p.ID, Requester: &proto.DeviceLabel{Name: p.Name, Platform: p.Platform}}
 	if w.write(n.ctx, req) != nil {
 		return errDenied
 	}

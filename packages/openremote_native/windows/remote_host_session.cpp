@@ -616,6 +616,7 @@ void HostSession::Receive(const EncodableMap& event) {
     awaiting_ = true;
     EncodableMap notice{{V("kind"), V("request")}, {V("requestId"), EncodableValue(request_id_)},
                         {V("mode"), EncodableValue(json::Str(event, "mode", "view"))},
+                        {V("account"), EncodableValue(json::Bool(event, "account"))},
                         {V("assist"), EncodableValue(json::Bool(event, "assist"))},
                         {V("verified"), EncodableValue(json::Bool(event, "verified"))}};
     const std::string requester_user = json::Str(event, "requesterUser");

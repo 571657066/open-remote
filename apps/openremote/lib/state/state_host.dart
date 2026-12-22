@@ -19,13 +19,31 @@
 
 part of '../state.dart';
 
-/// Host-side approval for desktop, terminal and file transfer requests.
-extension AppStateHost on AppState {
-  // Unverified assistance always needs local consent. Same-account desktop
-  // and terminal requests use the same setting on every connection.
-  bool _needsLocalApproval(IncomingRequest request) =>
-      _requireApproval || (request.assist && !request.verified);
+/// The broker verifies both account bindings. The local bridge verifies the
+/// pairing. For assistance, 'verified' only describes the supplied code.
+enum HostService {
+  desktop,
+  files,
+  terminal;
 
+  bool canAccept(Map<String, Object?> event, {required bool local}) {
+    final matchesHost = local ? event['account'] != true : event['account'] == true;
+    if (event['kind'] != 'request' ||
+        event['verified'] != true ||
+        event['assist'] == true ||
+        !matchesHost) {
+      return false;
+    }
+    return switch (this) {
+      desktop => event['mode'] == 'control' || event['mode'] == 'view',
+      files => event['mode'] == 'files',
+      terminal => event['mode'] == 'terminal',
+    };
+  }
+}
+
+/// The host still answers each request, including when no dialog is needed.
+extension AppStateHost on AppState {
   Future<void> answerFilesRequest(bool granted) async {
     if (_filesRequest == null && _lanFilesRequest != null) {
       _set(() => _lanFilesRequest = null);
@@ -156,7 +174,7 @@ extension AppStateHost on AppState {
         case 'request':
           final assist = event['assist'] == true;
           final verified = event['verified'] == true;
-          if (!_requireApproval && (event['account'] == true || assist && verified)) {
+          if (HostService.files.canAccept(event, local: false)) {
             host.send({'kind': 'approval', 'mode': 'files'});
             return;
           }
@@ -260,7 +278,7 @@ extension AppStateHost on AppState {
           verified: verified,
           requesterUser: requesterUser,
         );
-        if (local?verified:!_needsLocalApproval(_requestFrom!)) {
+        if (HostService.desktop.canAccept(e, local: local)) {
           unawaited(_answerHost(host, _requestFrom!.control ? 'control' : 'view'));
           return;
         }

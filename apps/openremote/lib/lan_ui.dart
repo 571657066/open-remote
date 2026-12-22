@@ -162,7 +162,16 @@ void installLanDialogs(AppState state) {
                     const SizedBox(height: ORSpace.lg),
                     Text(
                       s.lanPairHint,
-                      style: ctx.or.text.caption,
+                      style: ctx.or.text.caption.copyWith(
+                        color: ctx.or.colors.textPrimary,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    Text(
+                      s.lanSharingHint,
+                      style: ctx.or.text.caption.copyWith(
+                        color: ctx.or.colors.textSecondary,
+                      ),
                       textAlign: TextAlign.center,
                     ),
                   ],
@@ -568,73 +577,55 @@ Future<void> showLanAddress(BuildContext context, LanDirectory lan) {
   );
 }
 
-class LanInfo extends StatelessWidget {
-  const LanInfo(this.device, {super.key});
-  final MockDevice device;
-  @override
-  Widget build(BuildContext context) {
-    final g = AppScope.of(context), s = S.of(context);
-    if (!g.supportsLan || device.isThis) return const SizedBox.shrink();
-    final p = g.lan.paired[device.id], found = g.lan.seen[device.id];
-    if (p == null && found == null) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: ORSpace.md),
-      child: ORListGroup(
-        children: [
-          ORListRow(
-            title: s.lanPairTitle,
-            subtitle: p == null
-                ? s.lanNotPaired
-                : found != null && !p.trusted
-                ? s.lanPairRevoked
-                : g.loggedIn
-                ? s.lanPaired
-                : s.lanPairedHere,
-            trailing: ORButton(
-              label: p == null ? s.lanPair : s.lanForget,
-              size: ORButtonSize.small,
-              variant: ORButtonVariant.secondary,
-              onPressed: () async {
-                if (p == null) {
-                  if (found != null) g.lan.pair(found);
-                  return;
-                }
-                if (await _confirm(
-                      context,
-                      s.lanForget,
-                      s.lanForgetText(device.name),
-                      s.lanForget,
-                      danger: true,
-                    ) &&
-                    context.mounted) {
-                  g.forgetLan(device.id);
-                  Navigator.pop(context);
-                }
-              },
-            ),
-          ),
-          if (p != null && g.lan.port > 0)
-            ORListRow(
-              title: s.lanAutomatic,
-              subtitle: s.lanAutomaticHint,
-              trailing: ORSwitch(
-                value: p.automatic,
-                onChanged: (v) async {
-                  if (!v ||
-                      await _confirm(
-                        context,
-                        s.lanAutomatic,
-                        s.lanAllow(device.name),
-                        s.accept,
-                        danger: true,
-                      )) {
-                    if (context.mounted) g.lan.automatic(p, v);
-                  }
-                },
-              ),
-            ),
-        ],
-      ),
+/// The device page and dialog share one action. Keep it out of the specs and
+/// return nothing when this device has no local pairing or discovery record.
+Widget? lanDeviceAction(
+  BuildContext context,
+  MockDevice device, {
+  bool phone = false,
+}) {
+  final g = AppScope.of(context);
+  if (!g.supportsLan || device.isThis) return null;
+  final lan = g.lan;
+  final paired = lan.paired[device.id], nearby = lan.seen[device.id];
+  if (paired == null && nearby == null) return null;
+
+  final s = S.of(context);
+  final revoked = paired != null && nearby != null && !paired.trusted;
+  final (label, hint) = paired == null
+      ? (
+          lan.pairing == device.id ? s.lanPairing : s.lanPairTitle,
+          s.lanNotPaired,
+        )
+      : revoked
+      ? (s.lanRemoveRevoked, s.lanPairRevoked)
+      : (s.lanUnpair, g.loggedIn ? s.lanPaired : s.lanPairedHere);
+
+  Future<void> unpair() async {
+    final confirmed = await _confirm(
+      context,
+      label,
+      revoked ? s.lanPairRevoked : s.lanForgetText(device.name),
+      s.lanForget,
+      danger: true,
     );
+    if (!confirmed || !context.mounted || lan.paired[device.id] != paired) {
+      return;
+    }
+    g.forgetLan(device.id);
+    Navigator.pop(context);
   }
+
+  return ORTooltip(
+    message: hint,
+    child: ORButton(
+      label: label,
+      variant: phone ? ORButtonVariant.ghost : ORButtonVariant.secondary,
+      onPressed: paired != null
+          ? unpair
+          : lan.ready && lan.pairing == null && nearby?.address != null
+          ? () => lan.pair(nearby!)
+          : null,
+    ),
+  );
 }

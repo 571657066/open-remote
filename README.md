@@ -58,7 +58,7 @@ OpenRemote is an open-source remote desktop for macOS, Windows, Linux, Android, 
 
 **Under your control**
 
-- Approve each incoming connection, or skip approval for devices you choose.
+- Paired LAN devices and verified devices bound to the same account can connect without a prompt. Remote assistance still requires approval.
 - Hide the remote screen while you work and lock it when you leave.
 - Self-hosted accounts, signaling and relay, with a web admin console.
 
@@ -129,7 +129,7 @@ No account or server is needed.
 3. Check that both devices show the same six digits, then confirm on each.
 4. On the computer being controlled, grant the screen recording and input permissions requested by the system.
 
-Each connection asks for approval by default. You can turn this off for individual paired devices.
+Pairing grants desktop, file and terminal access without further approval, even after signing out. Only pair devices you trust. To revoke access, open device information and unpair at the bottom. Disabling discovery keeps existing pairings.
 
 ### Connect from anywhere
 
@@ -209,7 +209,7 @@ Open `https://<your-domain>/` and check that the client loads. It uses the same 
 
 - Media and data travel over WebRTC, encrypted with DTLS and SRTP between the two devices. The relay forwards encrypted packets.
 - For account connections, the signaling server helps the devices establish trust. Only use a server run by someone you trust.
-- Anyone with access to a paired device or your account may be able to request a connection. Keep approval on for computers that hold sensitive data.
+- Upgrading keeps existing pairings and account bindings and retires per-connection prompts for trusted devices. Review both lists and revoke each access path separately. Account access without a prompt requires an updated server and host.
 
 Please report suspected vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
 

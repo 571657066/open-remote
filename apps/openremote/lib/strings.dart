@@ -138,24 +138,23 @@ class S {
   );
   String get lanPaired =>
       _t('已配对，退出账号后仍可连接', 'Paired. Available after signing out.');
+  String get lanUnpair => _t('取消局域网配对', 'Unpair on LAN');
+  String get lanRemoveRevoked => _t('移除失效配对', 'Remove expired pairing');
   String get lanForget => _t('取消配对', 'Unpair');
   String get lanMatch => _t('一致，配对', 'Codes match');
   String get lanVerify =>
       _t('请核对两端的配对码是否一致', 'Check that both codes match');
   String get lanPairHint => _t(
-    '共享设备信息和壁纸预览，远控默认需确认',
-    'Shares device info and a wallpaper preview. Control requires approval by default.',
+    '配对即授权远控、读写文件和使用终端',
+    'Grants control, file & terminal access',
   );
-  String get lanAutomatic => _t('允许直接控制本机', 'Allow unattended control');
-  String get lanAutomaticHint =>
-      _t('只对这台已配对设备生效', 'Applies only to this paired device');
+  String get lanSharingHint => _t(
+    '同时共享设备信息和壁纸预览',
+    'Shares device info & wallpaper preview',
+  );
   String get lanHint => _t(
     '登录可跨网访问，局域网可直接配对',
     'Sign in remotely or pair locally',
-  );
-  String lanAllow(String name) => _t(
-    '允许「$name」无需再次确认就能在局域网中控制本机？',
-    'Allow $name to control this computer on the LAN without further approval?',
   );
   String lanForgetText(String name) => _t(
     '将断开与「$name」的局域网连接。账号中的设备不受影响。',
@@ -838,11 +837,6 @@ class S {
   String get macRetrySettings => _t('重试', 'Retry');
   String get savePath => _t('文件接收位置', 'Download folder');
   String get change => _t('更改', 'Change');
-  String get approvalScope => _t(
-    '适用于远程桌面、终端和文件传输。',
-    'Applies to remote desktop, terminal and file transfers.',
-  );
-  String get requireApproval => _t('被控前需要本机确认', 'Ask before being controlled');
   String get accessPassword => _t('固定访问密码', 'Fixed access password');
   String get privacyScreen =>
       _t('被控时启用防窥模式', 'Privacy screen while controlled');

@@ -441,6 +441,9 @@ func (b *broker) accountPresenceWithSuffix(w http.ResponseWriter, r *http.Reques
 				return
 			}
 		case request := <-entry.requests:
+			if request.account && !request.assist {
+				request.verified = request.boundDevices(owner, device.ID)
+			}
 			request.valid = func() bool { return b.config.Accounts.alive(owner) && b.config.Accounts.alive(request.viewerIdentity) }
 			if request.hostUser == "" {
 				request.hostUser, request.hostDeviceID = owner.User, device.ID
@@ -575,6 +578,16 @@ func (b *broker) retrySameController(ctx context.Context, id identity, target st
 		old.ws.CloseNow()
 	}
 	return true
+}
+
+// The source in a join is a claim, not proof. Only the authenticated sessions
+// of two distinct installations on this account can authorize direct access.
+// Browsers and older, unbound sessions still go through local confirmation.
+func (r joinRequest) boundDevices(host identity, target string) bool {
+	viewer := r.viewerIdentity
+	return r.account && !r.assist && viewer.User != "" && viewer.User == host.User &&
+		deviceRule.MatchString(target) && target == host.Device &&
+		deviceRule.MatchString(r.source) && r.source == viewer.Device && r.source != target
 }
 
 func (b *broker) selectDevice(id identity, target string, request joinRequest) error {

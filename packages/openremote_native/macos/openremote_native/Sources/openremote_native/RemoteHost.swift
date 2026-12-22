@@ -262,6 +262,7 @@ final class RemoteHostSession {
       var notice: [String: Any] = [
         "kind": "request", "requestId": requestID,
         "mode": event["mode"] as? String ?? "view",
+        "account": event["account"] as? Bool == true,
         "assist": event["assist"] as? Bool == true,
         "verified": event["verified"] as? Bool == true,
       ]

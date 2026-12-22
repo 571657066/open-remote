@@ -207,7 +207,8 @@ class FileTransferService extends ChangeNotifier {
                 ),
         );
       case 'state':
-        state = e['state'] as String;
+        final next = e['state'] as String;
+        state = next == 'waiting' && !target.isAssist ? 'connecting' : next;
         final failure = e['error'] as String?;
         error = failure == null ? null : FileOperationFailure(failure);
         if (state == 'failed' || state == 'ended') {

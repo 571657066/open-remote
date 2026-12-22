@@ -25,21 +25,33 @@ extension TerminalHost on AppState {
 
   Future<bool> requestTerminalAccess(
     String id,
-    String name,
-    String platform, {
+    Map<String, Object?> event, {
     bool local = false,
   }) {
-    if (id.isEmpty || _terminalRequests.containsKey(id)) {
+    final source = event['source'];
+    if (id.isEmpty ||
+        _terminalRequests.containsKey(id) ||
+        event['kind'] != 'request' ||
+        event['assist'] == true ||
+        source is! String ||
+        source.isEmpty ||
+        source == client.device?.id) {
       return Future.value(false);
     }
+    if (HostService.terminal.canAccept(event, local: local)) {
+      return Future.value(true);
+    }
+    // Older helpers do not report a binding. Keep approval scoped to the
+    // original request so a late answer cannot authorize the next session.
+    final peer = event['requester'] as Map?;
+    final name = peer?['name'] as String?;
     final request = IncomingRequest(
       terminalId: id,
       local: local,
-      name: name,
-      platform: platform,
+      name: name == null || name.isEmpty ? source : name,
+      platform: peer?['platform'] as String? ?? '',
       control: false,
     );
-    if (!local && !_needsLocalApproval(request)) return Future.value(true);
     final answer = Completer<bool>();
     _set(() => _terminalRequests[id] = (request: request, answer: answer));
     return answer.future;
@@ -137,14 +149,7 @@ extension TerminalHost on AppState {
           case 'ready':
             _terminalFailures = 0;
           case 'request':
-            final peer = event['requester'] as Map?;
-            final name = peer?['name'] as String?;
-            final source = event['source'] as String;
-            final prompt = requestTerminalAccess(
-              id,
-              name == null || name.isEmpty ? source : name,
-              peer?['platform'] as String? ?? '',
-            );
+            final prompt = requestTerminalAccess(id, event);
             unawaited(
               prompt.then((allow) {
                 if (_terminalHost == host && epoch == _terminalEpoch) {

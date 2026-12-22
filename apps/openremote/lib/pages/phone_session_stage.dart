@@ -552,7 +552,7 @@ extension _SessionStage on _PhoneSessionPageState {
                                 key: const ValueKey(
                                   'switching-to-control-overlay',
                                 ),
-                                label: _switchingWaitingApproval
+                                label: _switchingWaitingApproval && _remote?.isAssist == true
                                     ? s.waitingControlApproval(
                                         widget.deviceName,
                                       )
@@ -573,7 +573,9 @@ extension _SessionStage on _PhoneSessionPageState {
                                   _connectionCovered ? 'update' : _phase,
                                 ),
                                 deviceName: widget.deviceName,
-                                phase: _phase,
+                                phase: _phase == RemotePhase.waiting && _remote?.isAssist != true
+                                    ? RemotePhase.connecting
+                                    : _phase,
                                 error: _error,
                                 detail: _recovery.detail,
                                 notice: _connectionCovered ? notice : null,

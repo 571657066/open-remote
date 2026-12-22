@@ -316,17 +316,6 @@ class _SettingsTabContent extends StatelessWidget {
                   ),
                 ),
               if (g.loggedIn || !g.supportsLan) ORListRow(
-                title: s.requireApproval,
-                subtitle: defaultTargetPlatform == TargetPlatform.macOS ||
-                        defaultTargetPlatform == TargetPlatform.windows
-                    ? s.approvalScope
-                    : null,
-                trailing: ORSwitch(
-                  value: g.requireApproval,
-                  onChanged: (v) => g.requireApproval = v,
-                ),
-              ),
-              if (g.loggedIn || !g.supportsLan) ORListRow(
                 title: s.accessPassword,
                 subtitle: assist == null
                     ? null

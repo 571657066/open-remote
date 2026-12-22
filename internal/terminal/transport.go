@@ -170,15 +170,18 @@ func serveSessions(ctx context.Context, origin string, reg start, local bool, li
 				defer wg.Done()
 				defer func() { <-slots }()
 				defer ws.CloseNow()
-				// Only the owning app knows the current desktop confirmation
-				// setting. Require its decision for every verified connection.
+				// A decision belongs to this connection, whether the app can
+				// verify access automatically or needs a local confirmation.
 				id := uid()
 				answer := make(chan bool, 1)
 				decisions.Store(id, answer)
 				defer decisions.Delete(id)
 				defer events.send(map[string]string{"kind": "left", "id": id})
 				logging.Event("terminal-request")
-				events.send(map[string]any{"kind": "request", "id": id, "source": req.Source, "requester": req.Requester})
+				events.send(map[string]any{
+					"kind": "request", "id": id, "source": req.Source, "requester": req.Requester,
+					"mode": req.Mode, "account": req.Account, "verified": req.Verified,
+				})
 				var allow bool
 				select {
 				case allow = <-answer:
