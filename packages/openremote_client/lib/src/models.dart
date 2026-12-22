@@ -368,6 +368,7 @@ class AccountInfo {
     this.twoFactor = false,
     this.recoveryRemaining = 0,
     this.admin = false,
+    this.wallpaperUploadEnabled = false,
   });
   final String user;
 
@@ -380,6 +381,9 @@ class AccountInfo {
 
   /// The account may use the server's /admin console.
   final bool admin;
+
+  /// Only an explicit opt-in by the server permits account wallpaper uploads.
+  final bool wallpaperUploadEnabled;
 }
 
 /// Thrown by [OpenRemoteClient.authenticate] when the password was right

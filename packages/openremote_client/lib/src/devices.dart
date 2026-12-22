@@ -132,6 +132,7 @@ mixin _OpenRemoteDevicesMixin on _OpenRemoteClientBase {
           ? v['recoveryRemaining'] as int
           : 0,
       admin: v['admin'] == true,
+      wallpaperUploadEnabled: v['wallpaperUploadEnabled'] == true,
     );
   }
 

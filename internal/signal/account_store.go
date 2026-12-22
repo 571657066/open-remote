@@ -114,6 +114,9 @@ type AccountStore struct {
 	notifyMu    sync.Mutex
 	ticketMu    sync.Mutex
 	tickets     map[string]*twoFactorTicket
+
+	wallpaperMu      sync.RWMutex
+	wallpaperUploads bool
 }
 
 func OpenAccounts(directory string) (*AccountStore, error) {
@@ -133,7 +136,12 @@ func OpenAccounts(directory string) (*AccountStore, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &AccountStore{directory: directory, secretKey: key, tickets: make(map[string]*twoFactorTicket)}, nil
+	store := &AccountStore{directory: directory, secretKey: key, tickets: make(map[string]*twoFactorTicket)}
+	// A missing, unreadable or malformed preference never grants permission.
+	if data, err := os.ReadFile(store.wallpaperPolicyPath()); err == nil {
+		store.wallpaperUploads = strings.TrimSpace(string(data)) == "true"
+	}
+	return store, nil
 }
 
 func canonicalUser(user string) string { return strings.ToLower(strings.TrimSpace(user)) }

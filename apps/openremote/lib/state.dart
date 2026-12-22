@@ -173,9 +173,11 @@ class AppState extends ChangeNotifier {
   int _notificationsReadSeq = 0;
   AccountInfo? _account;
   late final _covers = DeviceCovers(CoverCache(), client.wallpaper, _notify);
-  Timer? _wallpaperTimer;
-  int? _uploadedWallpaper;
-  String? _wallpaperStamp;
+  late final _wallpaperUpload = AccountWallpaperUpload(
+    OpenRemoteNative.wallpaperStamp,
+    OpenRemoteNative.wallpaper,
+    client.uploadWallpaper,
+  );
   ORClientFailure? _deviceSyncFailure;
   Timer? _poll;
   StreamSubscription<bool>? _pathSubscription;
@@ -646,7 +648,6 @@ class AppState extends ChangeNotifier {
     deviceTools.stop();
     _stopHost();
     _stopPolling();
-    _wallpaperTimer?.cancel();
     client.close();
   }
 

@@ -33,6 +33,33 @@ import (
 
 const maxWallpaper = 96 << 10
 
+func (s *AccountStore) wallpaperPolicyPath() string {
+	return filepath.Join(s.directory, "wallpaper-upload.json")
+}
+
+func (s *AccountStore) wallpaperUploadAllowed() bool {
+	s.wallpaperMu.RLock()
+	defer s.wallpaperMu.RUnlock()
+	return s.wallpaperUploads
+}
+
+func (s *AccountStore) setWallpaperUploads(enabled bool) error {
+	s.wallpaperMu.Lock()
+	defer s.wallpaperMu.Unlock()
+	if err := atomicJSON(s.wallpaperPolicyPath(), enabled); err != nil {
+		return err
+	}
+	s.wallpaperUploads = enabled
+	return nil
+}
+
+// Old clients retry a failed PUT every 30 seconds. Acknowledge the no-op
+// without reading the image or advertising a new wallpaper version.
+func skipWallpaperUpload(w http.ResponseWriter) {
+	w.Header().Set("X-OpenRemote-Wallpaper-Upload", "disabled")
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *AccountStore) wallpaperPath(user, id string) string {
 	return filepath.Join(s.directory, "wallpapers", userStorageKey(user), id+".jpg")
 }
@@ -81,6 +108,10 @@ func (b *broker) putWallpaper(w http.ResponseWriter, r *http.Request) {
 	owner, ok := b.config.Accounts.authenticate(r.Header.Get("Authorization"))
 	if !ok {
 		accountError(w, 401, "请重新登录")
+		return
+	}
+	if !b.config.Accounts.wallpaperUploadAllowed() {
+		skipWallpaperUpload(w)
 		return
 	}
 	if !b.admit("wallpaper", owner.User) {
@@ -134,11 +165,14 @@ func (b *broker) updateWallpaper(w http.ResponseWriter, owner identity, device s
 		if errors.Is(err, os.ErrNotExist) {
 			err = nil
 		}
-	} else if err = os.MkdirAll(filepath.Dir(path), 0700); err == nil {
-		err = atomicWrite(path, func(w io.Writer) error {
-			_, err := w.Write(image)
-			return err
-		})
+	} else {
+		var allowed bool
+		allowed, err = b.config.Accounts.saveWallpaper(path, image)
+		if !allowed {
+			b.mu.Unlock()
+			skipWallpaperUpload(w)
+			return
+		}
 	}
 	if err == nil {
 		b.devicesChangedLocked(owner.User)
@@ -149,4 +183,21 @@ func (b *broker) updateWallpaper(w http.ResponseWriter, owner identity, device s
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// The switch can change while a PUT body is arriving. Serialize the final
+// permission check and file replacement with the administrator's update.
+func (s *AccountStore) saveWallpaper(path string, image []byte) (bool, error) {
+	s.wallpaperMu.RLock()
+	defer s.wallpaperMu.RUnlock()
+	if !s.wallpaperUploads {
+		return false, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return true, err
+	}
+	return true, atomicWrite(path, func(w io.Writer) error {
+		_, err := w.Write(image)
+		return err
+	})
 }

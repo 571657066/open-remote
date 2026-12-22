@@ -176,6 +176,7 @@ extension AppStateAuth on AppState {
           : (tool) => unawaited(deviceTools.handle(tool)),
       onState: (online) {
         if (_disposed || _quitting || client.session?.token != session.token) return;
+        _wallpaperUpload.online = online;
         if (online) client.setLanBusy(_incoming?.local == true);
         if (!online) {
           _invalidateDirectory();
@@ -187,13 +188,6 @@ extension AppStateAuth on AppState {
         unawaited(refreshNotifications());
         unawaited(refreshAssistSettings());
         unawaited(refreshFavorites());
-        // Wallpaper uploads need the device online on this session.
-        _wallpaperStamp = null; // re-check after every reconnect
-        unawaited(_checkWallpaper());
-        _wallpaperTimer ??= Timer.periodic(
-          const Duration(seconds: 30),
-          (_) => _checkWallpaper(),
-        );
       },
       onListApps: ORRemote.supported ? () => _appScan ??= _scanInstalledApps() : null,
       onDevicesChanged: () {
@@ -213,10 +207,6 @@ extension AppStateAuth on AppState {
     deviceTools.stop();
     _stopHost();
     _stopPolling();
-    _wallpaperTimer?.cancel();
-    _wallpaperTimer = null;
-    _uploadedWallpaper = null;
-    _wallpaperStamp = null;
     _covers.reset();
     final cleared = _covers.cache.clear();
     if (connected) await client.signOut();

@@ -71,26 +71,6 @@ extension AppStateDevices on AppState {
           QuickLaunchApp('mac:0000000000000003', 'Calendar'),
         ];
 
-  /// Every 30 s: a cheap look at the wallpaper file (path and modification
-  /// time); only when it changed is it re-encoded and, if the picture
-  /// differs from the last upload, uploaded. The server then tells the
-  /// account's other devices, which download it right away.
-  Future<void> _checkWallpaper() async {
-    if (!connected || !client.signedIn) return;
-    final stamp = await OpenRemoteNative.wallpaperStamp();
-    if (stamp == null || stamp == _wallpaperStamp) return;
-    final jpeg = await OpenRemoteNative.wallpaper();
-    if (jpeg == null) return; // unavailable here (solid colour, web, phone)
-    final hash = Object.hashAll(jpeg);
-    try {
-      if (hash != _uploadedWallpaper) await client.uploadWallpaper(jpeg);
-      _uploadedWallpaper = hash;
-      _wallpaperStamp = stamp;
-    } on ORClientFailure {
-      // Not online yet or rate-limited: the next check retries.
-    }
-  }
-
   /// Since when [device] has been in a session with another device (as
   /// first seen here).
   DateTime sessionSince(MockDevice device) =>
@@ -190,6 +170,7 @@ extension AppStateDevices on AppState {
   }
 
   void _stopPolling() {
+    _wallpaperUpload.online = false;
     unawaited(_pathSubscription?.cancel());
     _pathSubscription = null;
     _directoryRetry?.cancel();
@@ -305,6 +286,15 @@ extension AppStateDevices on AppState {
         _account = account;
         _deviceSyncFailure = null;
       });
+      // Reuse the directory poll so a missing policy never starts a file read.
+      unawaited(_wallpaperUpload.refresh(
+        enabled: account?.wallpaperUploadEnabled == true,
+        current: () {
+          final active = client.session;
+          return !_disposed && !_quitting &&
+              active?.server == session.server && active?.token == session.token;
+        },
+      ));
     } on ORClientFailure catch (e) {
       // A failure from an earlier path must not invalidate a newer request.
       if (e.code == ORClientFailure.network && sequence < _deviceRefreshSequence) return;

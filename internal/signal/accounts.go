@@ -573,6 +573,7 @@ func (b *broker) account(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"user": id.User, "expires": id.Expires, "devices": len(devices), "deviceLimit": MaxAccountDevices,
 		"twoFactor": status.Enabled, "recoveryRemaining": status.RecoveryRemaining, "admin": b.isAdmin(id.User),
+		"wallpaperUploadEnabled": b.config.Accounts.wallpaperUploadAllowed(),
 	})
 }
 
@@ -623,7 +624,7 @@ func (b *broker) disconnectDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b.mu.Lock()
-	if b.lanBusyLocked(id.User+"/"+device) {
+	if b.lanBusyLocked(id.User + "/" + device) {
 		b.mu.Unlock()
 		accountError(w, 409, "设备正在局域网中使用，请在被控电脑上断开")
 		return

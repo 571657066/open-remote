@@ -243,3 +243,57 @@ class DeviceCovers {
     _versions.clear();
   }
 }
+
+/// Account uploads only. Paired LAN devices use a separate transport.
+class AccountWallpaperUpload {
+  AccountWallpaperUpload(this._stamp, this._read, this._send);
+
+  final Future<String?> Function() _stamp;
+  final Future<Uint8List?> Function() _read;
+  final Future<void> Function(Uint8List) _send;
+  bool _online = false;
+  bool _running = false;
+  int _generation = 0;
+  String? _lastStamp;
+  int? _lastHash;
+
+  set online(bool value) {
+    _online = value;
+    _reset();
+  }
+
+  void _reset() {
+    _generation++;
+    _lastStamp = null;
+    _lastHash = null;
+  }
+
+  Future<void> refresh({
+    required bool enabled,
+    required bool Function() current,
+  }) async {
+    if (!enabled) {
+      _reset();
+      return;
+    }
+    final generation = _generation;
+    bool allowed() => _online && generation == _generation && current();
+    if (_running || !allowed()) return;
+    _running = true;
+    try {
+      final stamp = await _stamp();
+      if (stamp == null || stamp == _lastStamp || !allowed()) return;
+      final jpeg = await _read();
+      if (jpeg == null || !allowed()) return;
+      final hash = Object.hashAll(jpeg);
+      if (hash != _lastHash) await _send(jpeg);
+      if (!allowed()) return;
+      _lastHash = hash;
+      _lastStamp = stamp;
+    } on ORClientFailure {
+      // Retry after the next successful directory refresh.
+    } finally {
+      _running = false;
+    }
+  }
+}

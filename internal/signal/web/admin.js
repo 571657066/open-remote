@@ -39,7 +39,8 @@ const eventNames = {
   session_start: "会话开始", session_end: "会话结束", device_bind: "绑定设备", device_remove: "删除设备",
   admin_disable: "管理员禁用账号", admin_enable: "管理员启用账号", admin_unlock: "管理员解除锁定", admin_logout: "管理员强制下线",
   admin_reset_2fa: "管理员重置两步验证", admin_kick_device: "管理员踢设备下线", admin_remove_device: "管理员解绑设备", admin_end_session: "管理员断开会话",
-  admin_push_notification: "管理员发送消息推送", admin_delete_notification: "管理员删除消息推送"
+  admin_push_notification: "管理员发送消息推送", admin_delete_notification: "管理员删除消息推送",
+  admin_wallpaper_upload: "管理员调整壁纸上传"
 };
 const failureNames = {password: "密码错误", two_factor: "验证码错误", locked: "账号锁定中", disabled: "账号已禁用"};
 const modeNames = {control: "远程控制", view: "远程查看", files: "文件传输", terminal: "远程终端"};
@@ -533,6 +534,7 @@ const loaders = {
     else tbody.replaceChildren(...data.events.map((e) => {
       let detail = e.type === "login_failed" ? (failureNames[e.detail] || e.detail) : (e.detail || "");
 
+      if (e.type === "admin_wallpaper_upload") detail = e.detail === "true" ? "已开启" : "已关闭";
       return el("tr", {},
         el("td", {}, formatTime(e.time)),
         el("td", {}, eventNames[e.type] || e.type),
@@ -551,7 +553,29 @@ const loaders = {
 
   async config() {
     const c = await api("/admin/api/config");
+    let enabled = c.wallpaperUploadEnabled === true;
+    const toggle = el("button", {
+      type: "button", role: "switch", "aria-checked": String(enabled),
+      "aria-label": "允许账号设备上传壁纸缩略图", class: enabled ? "small" : "small ghost"
+    }, enabled ? "已开启" : "已关闭");
+    toggle.addEventListener("click", async () => {
+      if (!enabled && !confirm("开启后，已登录的桌面客户端可能自动上传壁纸缩略图供同账号设备查看。请确认已告知用户并取得授权。")) return;
+      toggle.disabled = true;
+      try {
+        await api("/admin/api/config/wallpaper-upload", {method: "PUT", body: {enabled: !enabled}});
+        enabled = !enabled;
+        toggle.setAttribute("aria-checked", String(enabled));
+        toggle.classList.toggle("ghost", !enabled);
+        toggle.textContent = enabled ? "已开启" : "已关闭";
+        if (toggle.isConnected) setStatus(enabled ? "已允许上传壁纸缩略图" : "已停止接收新壁纸，已有壁纸保留", true);
+      } catch (error) {
+        if (toggle.isConnected) setStatus(error.message + "，请刷新配置确认当前状态");
+      } finally {
+        toggle.disabled = false;
+      }
+    });
     const rows = [
+      [el("span", {}, "允许账号设备上传壁纸缩略图", el("small", {class: "policy-note"}, "默认关闭。关闭后已有壁纸仍可读取和删除，不影响局域网配对。")), toggle],
       ["仅中继（relay-only）", c.relayOnly ? "是" : "否"],
       ["中继视频码率上限", c.relayVideoBitrate ? Math.round(c.relayVideoBitrate / 1000) + " kbps" : "按画质档位"],
       ["最长会话时长", formatDuration(c.maxSession)],

@@ -145,6 +145,7 @@ func (b *broker) registerAdmin(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("GET /admin/api/overview", b.adminHandler(b.adminOverview))
 	mux.HandleFunc("GET /admin/api/config", b.adminHandler(b.adminConfig))
+	mux.HandleFunc("PUT /admin/api/config/wallpaper-upload", b.adminHandler(b.adminWallpaperUpload))
 	mux.HandleFunc("GET /admin/api/accounts", b.adminHandler(b.adminAccounts))
 	mux.HandleFunc("POST /admin/api/accounts/{email}/{action}", b.adminHandler(b.adminAccountAction))
 	mux.HandleFunc("GET /admin/api/devices", b.adminHandler(b.adminDevices))
@@ -260,8 +261,29 @@ func (b *broker) adminConfig(w http.ResponseWriter, _ *http.Request, _ identity)
 		"relayOnly": b.config.RelayOnly, "relayVideoBitrate": b.config.RelayVideoBitrate,
 		"maxSession": int64(b.config.MaxSession / time.Second), "turnURLs": b.turnURLs(), "stunURLs": b.stunURLs(),
 		"smtp": b.smtpMode(), "accountLimit": MaxAccounts, "deviceLimit": MaxAccountDevices,
-		"admins": b.config.AdminEmails, "flutterWeb": b.config.FlutterWebDirectory != "", "hostKey": b.config.HostKey != "",
+		"wallpaperUploadEnabled": b.config.Accounts.wallpaperUploadAllowed(),
+		"admins":                 b.config.AdminEmails, "flutterWeb": b.config.FlutterWebDirectory != "", "hostKey": b.config.HostKey != "",
 	})
+}
+
+func (b *broker) adminWallpaperUpload(w http.ResponseWriter, r *http.Request, admin identity) {
+	var input struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if !decodeAccountJSON(w, r, &input) {
+		return
+	}
+	if input.Enabled == nil {
+		accountError(w, 400, "请指定是否允许上传壁纸")
+		return
+	}
+	store := b.config.Accounts
+	if err := store.setWallpaperUploads(*input.Enabled); err != nil {
+		accountError(w, 503, "无法保存壁纸上传设置")
+		return
+	}
+	store.audit(AuditEvent{Type: "admin_wallpaper_upload", Actor: admin.User, IP: b.clientIP(r), Detail: strconv.FormatBool(*input.Enabled)})
+	w.WriteHeader(http.StatusNoContent)
 }
 
 type adminAccount struct {
