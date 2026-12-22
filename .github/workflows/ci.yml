@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go and server smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify modules, build and test
+        run: |
+          go mod download
+          go mod verify
+          go vet -mod=readonly ./...
+          go build -mod=readonly ./...
+          go test -mod=readonly ./...
+          git diff --exit-code -- go.mod go.sum
+      - name: Check the command line and loopback server
+        shell: bash
+        run: |
+          dir="$RUNNER_TEMP/smoke"
+          mkdir -p "$dir"
+          go build -mod=readonly -o "$dir/open-remote" ./cmd/open-remote
+          "$dir/open-remote" version
+          "$dir/open-remote" licenses > "$dir/licenses.txt"
+          grep -Fq 'Common Public Attribution License' "$dir/licenses.txt"
+          "$dir/open-remote" signal -listen=127.0.0.1:18080 -account-dir="$dir/accounts" &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
+          curl -fsS --retry 6 --retry-connrefused --retry-delay 1 --max-time 3 \
+            http://127.0.0.1:18080/healthz -o "$dir/health"
+          kill -0 "$pid"
+          grep -Fxq ok "$dir/health"
+      - name: Cross-compile the Windows helper and Linux ARM64 server
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          GOOS=windows GOARCH=amd64 go build -mod=readonly -o "$RUNNER_TEMP/open-remote.exe" ./cmd/open-remote
+          GOOS=linux GOARCH=arm64 go build -mod=readonly -o "$RUNNER_TEMP/open-remote-arm64" ./cmd/open-remote
+
+  web:
+    name: Flutter web and license notices
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: false
+      - name: Resolve locked dependencies and verify license bundles
+        run: |
+          go mod download
+          ./scripts/fetch-fonts.sh
+          (cd apps/openremote && flutter pub get --enforce-lockfile)
+          python3 scripts/license-bundles.py
+          git diff --exit-code -- go.mod go.sum apps/openremote/pubspec.lock
+      - name: Analyze the client
+        working-directory: apps/openremote
+        run: flutter analyze --no-pub
+      - name: Run client tests when present
+        if: hashFiles('apps/openremote/test/**/*_test.dart') != ''
+        working-directory: apps/openremote
+        run: flutter test --no-pub
+      - name: Build the web client
+        working-directory: apps/openremote
+        run: |
+          flutter build web --release --no-pub --csp --no-web-resources-cdn \
+            --dart-define=OPENREMOTE_SAME_ORIGIN=true --base-href /
+          test -s build/web/index.html
+          test -s build/web/main.dart.js

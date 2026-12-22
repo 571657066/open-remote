@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 私下报告漏洞 / Report a vulnerability privately
+    url: https://github.com/pepedd864/open-remote/security/policy
+    about: 请先阅读安全报告指南。Keep vulnerability details out of public issues.

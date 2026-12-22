@@ -1,0 +1,54 @@
+name: 故障报告 / Bug report
+description: 报告可复现的异常或偶发故障。Report unexpected behavior or a regression.
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这里的内容会公开。疑似漏洞请[私下报告](https://github.com/pepedd864/open-remote/security/policy)。请遮盖账号、设备码、IP、令牌和私人画面。
+        This report is public. [Report security issues privately](https://github.com/pepedd864/open-remote/security/policy). Redact accounts, device IDs, addresses, credentials and private screens.
+  - type: input
+    id: version
+    attributes:
+      label: 版本与安装来源 / Version and installation source
+      description: 两端版本不同时请分别填写。Include both versions if they differ.
+      placeholder: "v0.3.0 · GitHub Releases"
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 运行环境 / Environment
+      description: 写明相关设备、系统版本和连接方式。List relevant platforms, OS versions and connection mode.
+      placeholder: |
+        主控端 / Controller — macOS 15
+        被控端 / Host — Windows 11
+        连接 / Connection — LAN, self-hosted relay, unknown…
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      description: 偶发问题请描述触发条件和频率。For intermittent bugs, describe when and how often this happens.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果 / What happened?
+      description: 如有报错，请提供脱敏后的文字。Include redacted error text if available.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果 / What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: 补充信息 / Additional context
+      description: 可填写最后正常的版本或临时解决办法。Include the last working version or a workaround if known.

@@ -1,0 +1,29 @@
+name: 功能建议 / Feature request
+description: 描述你想完成的操作和遇到的困难。Suggest an improvement to a workflow.
+title: "[Feature] "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先搜索已有建议。疑似漏洞请[私下报告](https://github.com/pepedd864/open-remote/security/policy)。
+        Search existing requests first. [Report suspected vulnerabilities privately](https://github.com/pepedd864/open-remote/security/policy).
+  - type: textarea
+    id: use-case
+    attributes:
+      label: 使用场景 / Use case
+      description: 使用哪些平台？当前哪一步不方便？Which platforms and steps are affected?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的体验 / Desired behavior
+      description: 希望如何完成这件事？How would you like this to work?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 现有办法和局限 / Workarounds and limitations
+      description: 如需附图，请先遮盖敏感信息。Redact sensitive details before attaching images.

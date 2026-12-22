@@ -1,0 +1,20 @@
+name: 使用咨询 / Question
+description: 询问安装、连接、配置或自建服务的问题。Ask about setup, connections or self-hosting.
+title: "[Question] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这里的提问会公开。请勿粘贴配置文件、访问码或原始日志。漏洞请[私下报告](https://github.com/pepedd864/open-remote/security/policy)。找不到入口时，只询问私密联系方式。
+        This question will be public. Omit configuration files, access codes and raw logs. [Report vulnerabilities privately](https://github.com/pepedd864/open-remote/security/policy). If the channel is unavailable, ask only how to reach a maintainer privately.
+  - type: textarea
+    id: question
+    attributes:
+      label: 你的问题 / Question
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: 环境与已尝试的方法 / Environment and steps tried
+      description: 可说明系统、版本和连接模式。Include the OS, app version and connection mode if relevant.
