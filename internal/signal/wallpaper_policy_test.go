@@ -62,3 +62,35 @@ func TestWallpaperPolicyPersistence(t *testing.T) {
 		t.Fatal("failed save must not change the effective policy")
 	}
 }
+
+func TestWallpaperWriteRequiresCurrentPermission(t *testing.T) {
+	store, err := OpenAccounts(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := store.wallpaperPath("demo@example.com", "sample-device")
+	write := func(body string, want bool) {
+		t.Helper()
+		saved, err := store.saveWallpaper(path, []byte(body))
+		if err != nil || saved != want {
+			t.Fatalf("saveWallpaper: saved=%t, err=%v, want saved=%t", saved, err, want)
+		}
+	}
+
+	write("before opt-in", false)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("disabled upload created a file or failed unexpectedly: %v", err)
+	}
+	if err := store.setWallpaperUploads(true); err != nil {
+		t.Fatal(err)
+	}
+	write("approved", true)
+	if err := store.setWallpaperUploads(false); err != nil {
+		t.Fatal(err)
+	}
+	write("late upload", false)
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != "approved" {
+		t.Fatalf("revoked upload changed the stored image: %v", err)
+	}
+}
