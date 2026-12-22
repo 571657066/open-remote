@@ -1232,7 +1232,9 @@ void OpenRemoteNativePlugin::HandleMethodCall(
       result->Success(flutter::EncodableValue(false));
       return;
     }
-    const std::wstring wide = channel_internal::Wide(utf8_path);
+    std::wstring wide = channel_internal::Wide(utf8_path);
+    // Dart joins paths with '/', which the shell cannot parse.
+    std::replace(wide.begin(), wide.end(), L'/', L'\\');
     bool ok = false;
     if (PIDLIST_ABSOLUTE pidl = ::ILCreateFromPathW(wide.c_str())) {
       ok = SUCCEEDED(::SHOpenFolderAndSelectItems(pidl, 0, nullptr, 0));
