@@ -69,11 +69,11 @@ OpenRemote 是一款开源远程桌面软件，支持 macOS、Windows、Linux、
 <table>
   <tr>
     <td width="50%"><img src="assets/screenshots/zh/desktop-lan-pairing.webp" alt="与局域网内的附近设备配对"></td>
-    <td width="50%"><img src="assets/screenshots/zh/desktop-assistance.webp" alt="使用设备 ID 和验证码进行远程协助"></td>
+    <td width="50%"><img src="assets/screenshots/zh/windows-assistance.webp" alt="使用设备 ID 和验证码进行远程协助"></td>
   </tr>
   <tr>
-    <td align="center">局域网配对</td>
-    <td align="center">远程协助</td>
+    <td align="center">macOS · 局域网配对</td>
+    <td align="center">Windows · 远程协助</td>
   </tr>
 </table>
 
@@ -92,7 +92,9 @@ OpenRemote 是一款开源远程桌面软件，支持 macOS、Windows、Linux、
   </tr>
 </table>
 
-<sub>截图使用示例设备，远控画面来自应用内置演示。</sub>
+![Android 横屏远控中的 WASD 游戏键位与鼠标操作](assets/screenshots/zh/android-game-keys.webp)
+
+<sub>桌面截图来自 macOS 和 Windows 实机。四张竖屏图和一张横屏图分别来自运行完整应用的 iOS 和 Android 模拟器。设备信息为示例，远控画面来自应用内置的离线演示。</sub>
 
 ## 平台支持
 

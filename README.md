@@ -69,11 +69,11 @@ Available features depend on the two platforms involved. See [Platform support](
 <table>
   <tr>
     <td width="50%"><img src="assets/screenshots/zh/desktop-lan-pairing.webp" alt="Pairing with a nearby device on the local network"></td>
-    <td width="50%"><img src="assets/screenshots/zh/desktop-assistance.webp" alt="Remote assistance with a device ID and verification code"></td>
+    <td width="50%"><img src="assets/screenshots/zh/windows-assistance.webp" alt="Remote assistance with a device ID and verification code"></td>
   </tr>
   <tr>
-    <td align="center">Local network pairing</td>
-    <td align="center">Remote assistance</td>
+    <td align="center">macOS · LAN pairing</td>
+    <td align="center">Windows · Remote assistance</td>
   </tr>
 </table>
 
@@ -92,7 +92,9 @@ Available features depend on the two platforms involved. See [Platform support](
   </tr>
 </table>
 
-<sub>Screenshots use sample devices. Session images come from the app's built-in demo.</sub>
+![Android in landscape with the WASD layout and mouse controls](assets/screenshots/zh/android-game-keys.webp)
+
+<sub>Desktop windows were captured on macOS and Windows hardware. The four portrait shots show the app in the iOS Simulator. The landscape shot shows it in the Android Emulator. Devices are examples, and session screens use the built-in offline demo.</sub>
 
 ## Platform support
 
