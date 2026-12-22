@@ -73,39 +73,58 @@ class S {
       _t('允许附近的设备发现我', 'Discoverable on the local network');
   String get lanVisibleHint =>
       _t('关闭后仅允许已配对设备连接', 'Turn off to allow only paired devices to connect');
-  String get lanFirst => _t('连接第一台电脑', 'Connect your first computer');
+  String get lanWelcome => _t(
+    '登录后可跨网访问，局域网内可直接配对',
+    'Sign in for remote access or pair locally',
+  );
+  String get lanSignInHint => _t(
+    '登录后可跨网访问设备',
+    'Sign in for remote access',
+  );
   String get lanChoose => _t(
-    '选择一台电脑配对，核对两端显示的数字。',
-    'Choose a computer to pair, then compare the codes on both devices.',
+    '局域网内可直接配对，无需登录',
+    'Pair locally without signing in',
   );
   String get lanSearchAgain => _t('重新搜索', 'Search again');
-  String get lanCheck => _t('暂时无法发现设备', 'Discovery unavailable');
-  String get lanScan => _t('扫码配对', 'Scan QR code');
-  String get lanEnterAddress => _t('输入地址', 'Enter address');
-  String get lanPairOptions => _t('配对码与地址', 'QR code and address');
-  String get lanServerOptional =>
-      _t('可选，用于跨网络连接', 'Optional for remote access');
-  String get lanCompare => _t('核对配对码', 'Compare pairing codes');
-  String get lanSearching => _t(
-    '在同一网络的电脑上打开 OpenRemote，电脑会自动出现在这里。',
-    'Open OpenRemote on a computer on the same network. It will appear here automatically.',
+  String get lanEnterAddress => _t('输入被控端地址', 'Enter host address');
+  String get lanPairOptions => _t('本机配对码与地址', 'Pairing code and address');
+  String get lanOtherMethods => _t('其他配对方式', 'Other ways to pair');
+  String get lanShowCodeHint => _t(
+    '用手机扫码，或在其他设备上输入本机地址',
+    'Scan or enter this address on another device',
   );
+  String get lanScanHint => _t(
+    '扫描局域网配对码或登录码',
+    'Scan a LAN pairing or sign-in code',
+  );
+  String get lanEmptyAccountHint => _t(
+    '在其他电脑登录同一账号，或直接配对',
+    'Sign in on another PC or pair locally',
+  );
+  String get lanEmpty => _t('暂未发现新设备', 'No new devices nearby');
+  String get serverSetupHint => _t('未配置 · 去配置', 'Not set · Set up');
+  String get lanCompare => _t('核对配对码', 'Compare codes');
+  String get lanSearching => _t('正在搜索附近的设备…', 'Searching for nearby devices…');
+  String get lanSearchHint => _t(
+    '请在同一局域网的被控端打开开源远控',
+    'Open OpenRemote on the host',
+  );
+  String get lanNoAddress => _t('本机暂无可用的局域网地址', 'No local address available');
   String get lanDiscoveryFailure => _t(
-    '无法自动发现设备，请检查本地网络权限或输入地址。',
-    'Discovery unavailable. Check local network access or enter an address.',
+    '无法搜索，请检查本地网络权限',
+    'Check local network permissions',
   );
   String get lanKeyUnavailable => _t(
-    '无法访问本机的配对密钥。请检查系统密钥存储权限，然后刷新。',
-    'Cannot access the local pairing key. Check secure storage permissions and refresh.',
+    '无法读取配对密钥，请检查存储权限',
+    'Check secure storage permissions',
   );
   String get lanFailure => _t(
-    '局域网连接失败，请确认两台设备在同一网络并重试。',
-    'LAN connection failed. Check that both devices are on the same network and retry.',
+    '连接失败，请确认两端在同一局域网',
+    'Connect both devices to the same LAN',
   );
-  String get lanAdd => _t('通过地址添加', 'Add by address');
   String get lanAddressHint => _t(
-    '输入另一台电脑上显示的局域网地址和端口',
-    'Enter the LAN address and port shown on the other computer',
+    '填写被控端显示的局域网地址和端口',
+    'Enter the host IP and port',
   );
   String get lanInvalidAddress =>
       _t('请输入有效的局域网地址和端口', 'Enter a valid LAN address and port');
@@ -122,17 +141,17 @@ class S {
   String get lanForget => _t('取消配对', 'Unpair');
   String get lanMatch => _t('一致，配对', 'Codes match');
   String get lanVerify =>
-      _t('请确认两台设备显示的数字完全一致', 'Check that both devices show the same code');
+      _t('请核对两端的配对码是否一致', 'Check that both codes match');
   String get lanPairHint => _t(
-    '配对后将共享设备信息和壁纸缩略图。远程控制默认仍需确认。',
-    'Pairing shares device details and a wallpaper thumbnail. Remote control requires approval by default.',
+    '共享设备信息和壁纸预览，远控默认需确认',
+    'Shares device info and a wallpaper preview. Control requires approval by default.',
   );
   String get lanAutomatic => _t('允许直接控制本机', 'Allow unattended control');
   String get lanAutomaticHint =>
       _t('只对这台已配对设备生效', 'Applies only to this paired device');
   String get lanHint => _t(
-    '局域网内可直接配对，登录后还可跨网络连接',
-    'Pair locally or sign in to connect across networks',
+    '登录可跨网访问，局域网可直接配对',
+    'Sign in remotely or pair locally',
   );
   String lanAllow(String name) => _t(
     '允许「$name」无需再次确认就能在局域网中控制本机？',
@@ -938,6 +957,7 @@ class S {
       _t('已开启，重新打开开源远控后生效', 'Allowed; takes effect when Open Remote reopens');
   String get reopen => _t('重新打开', 'Reopen');
   String get ok => _t('好', 'OK');
+  String get serverUnset => _t('未配置', 'Not set');
   String get serverNotSet =>
       _t('未设置，请先填写服务器地址', 'Not set, enter your server address');
   String get serverLabel => _t('服务器', 'Server');
@@ -1639,10 +1659,10 @@ class S {
       _t('当前服务器不支持密码重置', 'This server does not support password reset.');
   String get passwordResetFailed =>
       _t('密码重置失败，请重试', 'Could not reset the password. Try again.');
-  String get noAccount => _t('还没有账号？', 'No account yet? ');
+  String get noAccount => _t('还没有账号？', 'New here? ');
   String get haveAccount => _t('已有账号？', 'Have an account? ');
   String get goLogin => _t('去登录', 'Sign in');
-  String get goRegister => _t('注册', 'Create one');
+  String get goRegister => _t('注册', 'Sign up');
   String get createAccount => _t('注册账号', 'Create account');
   String get changeServer => _t('更改', 'Change');
   String get serverAddress => _t('服务器地址', 'Server address');

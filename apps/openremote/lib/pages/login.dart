@@ -43,7 +43,7 @@ Future<void> openLogin(BuildContext context) {
 /// The server shown in settings and the sign-in form.
 String serverLabel(S s, AppState g) => g.server.isNotEmpty
     ? g.server
-    : (AppState.demoMode ? s.demoServer : s.serverNotSet);
+    : (AppState.demoMode ? s.demoServer : s.serverUnset);
 
 bool isServerConnectionFailure(ORClientFailure failure) => switch (failure.code) {
   noServer ||

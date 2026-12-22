@@ -33,7 +33,7 @@ import 'qr_approval.dart';
 import 'settings.dart';
 
 /// Phone "我的" tab for a self-hosted setup: account header with the scan
-/// button (signs in a desktop by its QR code), account/server/files rows,
+/// button for LAN pairing and desktop login, account/server/files rows,
 /// and the app's demo switches at the bottom.
 class MePage extends StatelessWidget {
   const MePage({super.key, required this.openSettings});
@@ -64,7 +64,7 @@ class MePage extends StatelessWidget {
       onTap: onTap ?? () {},
     );
 
-    final scan = g.loggedIn && canScanLoginQr
+    final scan = (g.loggedIn || g.supportsLan) && canScanQr
         ? ORGlassBarButton.icon(
             'qrcode.viewfinder',
             ORIconButton(
@@ -72,9 +72,7 @@ class MePage extends StatelessWidget {
               tooltip: s.scanQr,
               size: ORHeaderSize.action,
               iconSize: ORHeaderSize.icon,
-              onPressed: () =>
-                  Navigator.of(context)
-                      .push(MaterialPageRoute<void>(builder: (_) => const QrApprovalPage())),
+              onPressed: () => openQrScanner(context),
             ),
           )
         : null;
@@ -91,7 +89,7 @@ class MePage extends StatelessWidget {
                 subtitle: g.loggedIn
                     ? s.myAccount
                     : g.supportsLan
-                    ? s.lanHint
+                    ? s.lanSignInHint
                     : s.loginToSync,
                 trailing: scan,
                 onTap: g.loggedIn ? () => openAccountSecurity(context) : () => openLogin(context),
@@ -130,7 +128,7 @@ class MePage extends StatelessWidget {
                     AppIcons.dns,
                     s.server,
                     value: g.supportsLan && g.server.isEmpty && !g.loggedIn
-                        ? s.lanServerOptional
+                        ? s.serverSetupHint
                         : serverLabel(s, g),
                     onTap: () => editServer(context),
                   ),

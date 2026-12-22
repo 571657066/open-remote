@@ -18,9 +18,6 @@
 // Contributor ______________________.
 
 import 'package:material_ui/material_ui.dart';
-
-import '../lan_ui.dart';
-
 import 'package:openremote_ui/openremote_ui.dart';
 
 import '../chrome.dart';
@@ -168,7 +165,6 @@ class AllDevicesPage extends StatelessWidget {
                   s.phones,
                   g.devices.where((d) => d.platform.isMobile).toList(),
                 ),
-                const NearbyDevices(manage: true),
               ],
             ),
           ),

@@ -27,6 +27,35 @@ const maxQrPairingAddresses = 8;
 final _loginCode = RegExp(r'^[a-f0-9]{48}$');
 final _keyPattern = RegExp(r'^[a-f0-9]{64}$');
 
+String lanPairingQr(String address) => Uri(
+  scheme: 'openremote',
+  host: 'lan',
+  queryParameters: {'address': address},
+).toString();
+
+/// Accept only a single address. The LAN directory checks the subnet, port
+/// and this device's addresses before starting discovery.
+String? lanAddressFromQr(Uri uri) {
+  if (uri.scheme != 'openremote' ||
+      uri.authority != 'lan' ||
+      uri.path.isNotEmpty ||
+      uri.hasFragment) {
+    return null;
+  }
+  try {
+    final query = uri.queryParametersAll;
+    final values = query['address'];
+    if (query.length == 1 && values != null && values.length == 1) {
+      return values.single;
+    }
+  } on FormatException {
+    return null;
+  } on ArgumentError {
+    return null;
+  }
+  return null;
+}
+
 bool isQrPairingAddress(String address) {
   final parts = address.split('.');
   if (parts.length != 4) return false;

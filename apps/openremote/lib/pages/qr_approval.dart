@@ -30,11 +30,17 @@ import '../state.dart';
 import '../strings.dart';
 import 'login.dart' show describeFailure;
 
-bool get canScanLoginQr =>
+bool get canScanQr =>
     !kIsWeb &&
     (defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS);
 
+Future<void> openQrScanner(BuildContext context) =>
+    Navigator.of(context)
+        .push<void>(MaterialPageRoute(builder: (_) => const QrApprovalPage()));
+
+/// Pairing and sign-in use the same camera, but only sign-in can access the
+/// account. A LAN code supplies an address, never a decision to trust a peer.
 class QrApprovalPage extends StatefulWidget {
   const QrApprovalPage({super.key});
 
@@ -65,16 +71,32 @@ class _QrApprovalPageState extends State<QrApprovalPage> {
 
   Future<void> _scan(String raw) async {
     final s = S.of(context);
-    final account = _client.session;
-    final server = _client.server;
-    if (account == null || server == null) {
-      setState(() => _error = s.qrSignInFirst);
+    final g = AppScope.of(context);
+    final uri = Uri.tryParse(raw);
+    if (uri != null && uri.scheme == 'openremote' && uri.host == 'lan') {
+      if (!g.supportsLan || !g.lan.ready) {
+        setState(() => _error = s.lanFailure);
+        return;
+      }
+      final address = lanAddressFromQr(uri);
+      if (address == null || !g.lan.addAddress(address)) {
+        setState(() => _error = s.lanInvalidAddress);
+        return;
+      }
+      _busy = true;
+      Navigator.of(context).pop();
       return;
     }
     final direct = QrScan.parse(raw);
     final pairing = direct == null ? QrPairingCode.parse(raw) : null;
     if (direct == null && pairing == null) {
       setState(() => _error = s.qrInvalid);
+      return;
+    }
+    final account = _client.session;
+    final server = _client.server;
+    if (account == null || server == null) {
+      setState(() => _error = s.qrSignInFirst);
       return;
     }
     if (direct != null && direct.server != server) {
@@ -251,14 +273,15 @@ class _QrApprovalPageState extends State<QrApprovalPage> {
       ];
     }
     if (_busy) return [ORLoadingState(message: s.loadingQrLogin)];
-    if (error != null || _client.session == null) {
+    final canPair = AppScope.of(context).supportsLan;
+    if (error != null || (!canPair && _client.session == null)) {
       return [
         Text(
           error ?? s.qrSignInFirst,
           textAlign: TextAlign.center,
           style: t.body,
         ),
-        if (_client.session != null) ...[
+        if (canPair || _client.session != null) ...[
           const SizedBox(height: ORSpace.xl),
           ORButton(label: s.qrScanAgain, expand: true, onPressed: _scanAgain),
         ],
@@ -312,7 +335,11 @@ class _QrApprovalPageState extends State<QrApprovalPage> {
         ),
       ),
       const SizedBox(height: ORSpace.lg),
-      Text(s.scanDesktopQr, textAlign: TextAlign.center, style: t.body),
+      Text(
+        canPair ? s.lanScanHint : s.scanDesktopQr,
+        textAlign: TextAlign.center,
+        style: t.body,
+      ),
     ];
   }
 }

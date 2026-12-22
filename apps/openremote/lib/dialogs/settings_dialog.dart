@@ -153,7 +153,7 @@ class _SettingsTabContent extends StatelessWidget {
 
   String _serverLabel(S s, AppState g) {
     final raw = g.server;
-    if (raw.isEmpty) return s.serverNotSet;
+    if (raw.isEmpty) return s.serverUnset;
     final uri = Uri.tryParse(raw);
     return uri != null && uri.host.isNotEmpty
         ? uri.host + (uri.hasPort ? ':${uri.port}' : '')

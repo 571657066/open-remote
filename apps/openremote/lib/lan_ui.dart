@@ -20,15 +20,16 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:openremote_ui/openremote_ui.dart';
 
+import 'chrome.dart' show ToolbarActions;
 import 'incoming.dart' show rootNavigatorKey;
 import 'lan_directory.dart';
 import 'macos_app.dart';
 import 'mock.dart';
 import 'pages/controlled.dart' show platformOf;
-import 'pages/qr_approval.dart' show canScanLoginQr;
+import 'pages/qr_approval.dart' show canScanQr, openQrScanner;
+import 'qr_pairing_code.dart' show lanPairingQr;
 import 'state.dart';
 import 'strings.dart';
 
@@ -159,7 +160,11 @@ void installLanDialogs(AppState state) {
                       ),
                     ),
                     const SizedBox(height: ORSpace.lg),
-                    Text(s.lanPairHint, style: ctx.or.text.caption),
+                    Text(
+                      s.lanPairHint,
+                      style: ctx.or.text.caption,
+                      textAlign: TextAlign.center,
+                    ),
                   ],
                 ),
               );
@@ -191,261 +196,339 @@ class LanBadge extends StatelessWidget {
   );
 }
 
-/// First launch uses the same device list as a returning user. No setup page.
-class NearbyDevices extends StatelessWidget {
-  const NearbyDevices({super.key, this.manage = false});
-  final bool manage;
+/// Keep the first-run sheet and a host's QR dialog open while the peer is
+/// confirming. A failed or cancelled pairing must leave the list usable.
+Future<void> _untilPaired(
+  BuildContext context, {
+  required WidgetBuilder builder,
+  bool sheet = false,
+}) {
+  final known = AppScope.of(context).lan.paired.keys.toSet();
+  Widget content(BuildContext ctx) {
+    final lan = AppScope.of(ctx).lan;
+    if (ModalRoute.isCurrentOf(ctx) == true &&
+        lan.paired.keys.any((id) => !known.contains(id))) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (ctx.mounted && ModalRoute.of(ctx)?.isCurrent == true) {
+          Navigator.of(ctx).pop();
+        }
+      });
+    }
+    return builder(ctx);
+  }
+
+  return sheet
+      ? showOUSheet<void>(context, builder: content)
+      : showOUDialog<void>(context, builder: content);
+}
+
+Future<void> showLanPairing(BuildContext context) {
+  final s = S.of(context);
+  final mobile = context.or.metrics.isMobileLayout;
+  return _untilPaired(
+    context,
+    sheet: mobile,
+    builder: (ctx) => mobile
+        ? SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  s.lanPairTitle,
+                  style: ctx.or.text.headline,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: ORSpace.md),
+                const _LanList(),
+                const SizedBox(height: ORSpace.xs),
+                ORButton(
+                  label: s.close,
+                  variant: ORButtonVariant.ghost,
+                  expand: true,
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+              ],
+            ),
+          )
+        : ORDialog(
+            title: s.lanPairTitle,
+            width: 480,
+            closeTooltip: s.close,
+            child: const _LanList(),
+          ),
+  );
+}
+
+/// The desktop sidebar opens this page once a device or account is present.
+class LanPairingPage extends StatelessWidget {
+  const LanPairingPage({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final g = AppScope.of(context);
-    if (!g.supportsLan) return const SizedBox.shrink();
-    final s = S.of(context), lan = g.lan, nearby = g.nearby;
-    final first = !g.loggedIn && g.devices.isEmpty;
-    final showHelp = lan.failed || lan.discoverFailed;
-    if (!first && !manage && nearby.isEmpty && !showHelp) {
-      return const SizedBox.shrink();
-    }
-    final mobile = context.or.metrics.isMobileLayout;
-    final info = lan.identityUnavailable
-        ? s.lanKeyUnavailable
-        : lan.failed
-        ? s.lanFailure
-        : lan.discoverFailed
-        ? s.lanDiscoveryFailure
-        : s.lanSearching;
-    final canScan = canScanLoginQr && lan.ready;
-    final canShow = lan.ready && lan.visible && lan.addresses.isNotEmpty;
-    final actions = Wrap(
-      alignment: WrapAlignment.center,
-      spacing: ORSpace.sm,
-      runSpacing: ORSpace.sm,
-      children: [
-        if (canScan)
-          ORButton(
-            icon: ORIcons.scan,
-            label: s.lanScan,
-            variant: nearby.isEmpty
-                ? ORButtonVariant.primary
-                : ORButtonVariant.secondary,
-            onPressed: () => scanLan(context, lan),
+    final s = S.of(context);
+    return ColoredBox(
+      color: context.or.colors.surface,
+      child: Column(
+        children: [
+          ORTopBar(
+            title: Text(s.lanPairTitle, style: context.or.text.headline),
+            actions: const [ToolbarActions()],
           ),
-        if (lan.ready)
-          ORButton(
-            icon: canShow ? AppIcons.qrScan : AppIcons.dns,
-            label: canShow ? s.lanPairOptions : s.lanEnterAddress,
-            variant: !canScan && nearby.isEmpty
-                ? ORButtonVariant.primary
-                : ORButtonVariant.secondary,
-            onPressed: () => showLanAddress(context, lan),
-          ),
-        if (nearby.isNotEmpty || !first || !lan.ready)
-          ORIconButton(
-            icon: ORIcons.refresh,
-            tooltip: s.refresh,
-            onPressed: lan.refresh,
-          ),
-      ],
-    );
-
-    final rows = [
-      for (final p in nearby)
-        ORDeviceRow(
-          name: p.name,
-          platform: platformOf(p.platform),
-          presence: ORPresence.online,
-          trailing: ORButton(
-            label: lan.pairing == p.id ? s.lanPairing : s.lanPair,
-            size: ORButtonSize.small,
-            variant: first
-                ? ORButtonVariant.primary
-                : ORButtonVariant.secondary,
-            onPressed: lan.pairing == null ? () => lan.pair(p) : null,
-          ),
-        ),
-    ];
-    if (first) {
-      final available = rows.isNotEmpty;
-      final colors = context.or.colors;
-      final type = context.or.text;
-      final h = MediaQuery.sizeOf(context).height;
-      return Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: Padding(
-            padding: EdgeInsets.only(
-              top: (h * (mobile ? .17 : .12) - (available ? 44 : 0))
-                  .clamp(16, 180)
-                  .toDouble(),
-              bottom: ORSpace.xxl,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+          Expanded(
+            child: ListView(
+              padding: EdgeInsets.all(context.or.metrics.pagePadding),
               children: [
-                _LanDevicesIcon(error: showHelp && !available),
-                const SizedBox(height: ORSpace.xl),
-                Text(
-                  available
-                      ? s.lanNearby
-                      : showHelp
-                      ? s.lanCheck
-                      : s.lanFirst,
-                  style: type.headline,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: ORSpace.sm),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 345),
-                  child: Text(
-                    available ? s.lanChoose : info,
-                    style: type.body.copyWith(
-                      color: colors.textSecondary,
-                      height: 1.5,
-                    ),
-                    textAlign: TextAlign.center,
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 860),
+                    child: const _LanList(),
                   ),
                 ),
-                const SizedBox(height: ORSpace.xl),
-                if (available) ...[
-                  ORListGroup(children: rows),
-                  const SizedBox(height: ORSpace.lg),
-                ],
-                actions,
-                if (lan.ready && !available) ...[
-                  const SizedBox(height: ORSpace.sm),
-                  ORButton(
-                    icon: ORIcons.refresh,
-                    label: s.lanSearchAgain,
-                    variant: ORButtonVariant.ghost,
-                    size: ORButtonSize.small,
-                    onPressed: lan.refresh,
-                  ),
-                ],
               ],
             ),
           ),
-        ),
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.only(top: ORSpace.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (rows.isNotEmpty)
-            ORCollapsibleGroup(
-              title: s.lanNearby,
-              count: rows.length,
-              trailingChevron: mobile,
-              child: ORListGroup(children: rows),
-            )
-          else if (showHelp)
-            Text(
-              info,
-              style: context.or.text.label,
-              textAlign: TextAlign.center,
-            ),
-          if (manage || showHelp)
-            Padding(
-              padding: const EdgeInsets.only(top: ORSpace.md),
-              child: actions,
-            ),
         ],
       ),
     );
   }
 }
 
-class _LanDevicesIcon extends StatelessWidget {
-  const _LanDevicesIcon({required this.error});
-  final bool error;
+class _LanList extends StatelessWidget {
+  const _LanList();
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.or.colors;
-    return ExcludeSemantics(
-      child: SizedBox(
-        width: 108,
-        height: 78,
-        child: Stack(
-          alignment: Alignment.center,
+    final g = AppScope.of(context);
+    final s = S.of(context), lan = g.lan, peers = g.nearby;
+    final failed = lan.failed || lan.discoverFailed || lan.identityUnavailable;
+    final info = lan.identityUnavailable
+        ? s.lanKeyUnavailable
+        : lan.failed
+        ? s.lanFailure
+        : lan.discoverFailed
+        ? s.lanDiscoveryFailure
+        : lan.ready
+        ? s.lanEmpty
+        : s.lanSearching;
+    final text = context.or.text;
+    final showCode = lan.ready && lan.visible && lan.addresses.isNotEmpty;
+    final canPair = lan.ready && lan.pairing == null;
+    final mobile = context.or.metrics.isMobileLayout || canScanQr;
+    final rows = <Widget>[
+      for (final p in peers)
+        ORDeviceRow(
+          name: p.name,
+          platform: platformOf(p.platform),
+          presence: ORPresence.online,
+          subtitle: mobile ? null : s.platformLabel(p.platform),
+          trailing: ORButton(
+            label: lan.pairing == p.id ? s.lanPairing : s.lanPair,
+            size: ORButtonSize.small,
+            variant: mobile ? ORButtonVariant.ghost : ORButtonVariant.primary,
+            onPressed: canPair ? () => lan.pair(p) : null,
+          ),
+        ),
+      if (peers.isEmpty || failed)
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(ORSpace.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!failed) ...[
+                Icon(
+                  Icons.lan_outlined,
+                  color: context.or.colors.textSecondary,
+                  size: 24,
+                ),
+                const SizedBox(height: ORSpace.sm),
+              ],
+              Text(
+                info,
+                style: !failed ? text.bodyStrong : text.label,
+                textAlign: TextAlign.center,
+              ),
+              if (!failed) ...[
+                const SizedBox(height: ORSpace.xs),
+                Text(
+                  s.lanSearchHint,
+                  style: text.label,
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ],
+          ),
+        ),
+    ];
+    final actions = Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Flexible(
+          flex: 2,
+          child: ORButton(
+            label: s.scanQr,
+            icon: ORIcons.scan,
+            variant: ORButtonVariant.ghost,
+            onPressed: () => openQrScanner(context),
+          ),
+        ),
+        const SizedBox(height: 16, child: ORDivider(vertical: true)),
+        Flexible(
+          flex: 4,
+          child: ORButton(
+            label: s.lanEnterAddress,
+            icon: Icons.keyboard_outlined,
+            variant: ORButtonVariant.ghost,
+            onPressed: canPair ? () => showLanAddress(context, lan) : null,
+          ),
+        ),
+      ],
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
           children: [
-            Container(
-              width: 78,
-              height: 78,
-              decoration: BoxDecoration(
-                color: colors.accentSoft,
-                shape: BoxShape.circle,
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(child: Text(s.lanNearby, style: text.bodyStrong)),
+                  if (peers.isNotEmpty) ...[
+                    const SizedBox(width: ORSpace.xs),
+                    Text('${peers.length}', style: text.label),
+                  ],
+                ],
               ),
-              child: Icon(AppIcons.desktop, size: 48, color: colors.accent),
             ),
-            Positioned(
-              bottom: 3,
-              right: 6,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colors.accent,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: colors.background, width: 3),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Icon(
-                    error ? AppIcons.linkOff : AppIcons.link,
-                    size: 18,
-                    color: colors.onAccent,
-                  ),
-                ),
-              ),
+            ORButton(
+              label: s.lanSearchAgain,
+              icon: ORIcons.refresh,
+              variant: ORButtonVariant.ghost,
+              size: ORButtonSize.small,
+              onPressed: lan.refresh,
             ),
           ],
         ),
-      ),
+        const SizedBox(height: ORSpace.sm),
+        if (mobile) ...[
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) const ORDivider(indent: 52),
+            rows[i],
+          ],
+        ] else
+          ORListGroup(children: rows),
+        if (peers.isNotEmpty && !failed) ...[
+          const SizedBox(height: ORSpace.sm),
+          Text(
+            s.lanChoose,
+            style: text.label,
+            textAlign: mobile ? TextAlign.center : TextAlign.start,
+          ),
+        ],
+        if (canScanQr) ...[
+          const SizedBox(height: ORSpace.sm),
+          const ORDivider(),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: ORSpace.xs),
+            child: actions,
+          ),
+        ] else ...[
+          const SizedBox(height: ORSpace.xl),
+          Text(s.lanOtherMethods, style: text.bodyStrong),
+          const SizedBox(height: ORSpace.md),
+          ORListGroup(
+            dividerIndent: context.or.metrics.isMobileLayout
+                ? ORListRow.plainIconIndent
+                : ORSpace.lg + 24 + ORSpace.md,
+            children: [
+              if (lan.visible)
+                ORListRow(
+                  icon: AppIcons.qrCode,
+                  plainIcon: true,
+                  title: s.lanPairOptions,
+                  subtitle: showCode ? s.lanShowCodeHint : s.lanNoAddress,
+                  showChevron: showCode,
+                  onTap: showCode ? () => _showLanCode(context, lan) : null,
+                ),
+              ORListRow(
+                icon: Icons.keyboard_outlined,
+                plainIcon: true,
+                title: s.lanEnterAddress,
+                subtitle: s.lanAddressHint,
+                showChevron: true,
+                onTap: canPair ? () => showLanAddress(context, lan) : null,
+              ),
+            ],
+          ),
+        ],
+      ],
     );
   }
 }
 
-Future<void> scanLan(BuildContext context, LanDirectory lan) async {
-  var done = false;
-  final raw = await Navigator.of(context).push<String>(
-    MaterialPageRoute(
-      builder: (c) => Scaffold(
-        appBar: ORTopBar.page(title: Text(S.of(c).scanQr)),
-        body: MobileScanner(
-          onDetect: (capture) {
-            if (done) return;
-            final raw = capture.barcodes.firstOrNull?.rawValue;
-            if (raw == null) return;
-            done = true;
-            Navigator.pop(c, raw);
-          },
-        ),
-      ),
+Future<void> _showLanCode(BuildContext context, LanDirectory lan) {
+  final s = S.of(context);
+  var index = 0;
+  return _untilPaired(
+    context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, update) {
+        final ips = lan.addresses;
+        final visible = lan.ready && lan.visible && ips.isNotEmpty;
+        return ORDialog(
+          title: s.lanPairOptions,
+          closeTooltip: s.close,
+          width: 420,
+          child: !visible
+              ? Text(s.lanNoAddress, style: ctx.or.text.label)
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ORQrPlaceholder(
+                      size: 176,
+                      data: lanPairingQr(ips[index % ips.length]),
+                      expired: false,
+                      expiredLabel: s.refresh,
+                    ),
+                    TextButton(
+                      onPressed: ips.length > 1
+                          ? () => update(() => index = (index + 1) % ips.length)
+                          : null,
+                      child: Text(ips[index % ips.length]),
+                    ),
+                    Text(s.lanShowCodeHint, style: ctx.or.text.label),
+                  ],
+                ),
+        );
+      },
     ),
   );
-  if (!context.mounted || raw == null) return;
-  final uri = Uri.tryParse(raw);
-  if (uri == null ||
-      uri.scheme != 'openremote' ||
-      uri.host != 'lan' ||
-      !lan.addAddress(uri.queryParameters['address'] ?? '')) {
-    showOUToast(context, S.of(context).lanFailure);
-  }
 }
 
-Future<void> showLanAddress(BuildContext context, LanDirectory lan) async {
+Future<void> showLanAddress(BuildContext context, LanDirectory lan) {
   final s = S.of(context);
-  final address = TextEditingController();
+  String address = '';
   String? error;
-  final ips = lan.addresses;
-  var index = 0;
-  try {
-    await showOUDialog<void>(
-      context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, update) => ORDialog(
-          title: ips.isNotEmpty && lan.visible ? s.lanPairOptions : s.lanAdd,
+  return showOUDialog<void>(
+    context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, update) {
+        void submit() {
+          if (!lan.ready || lan.pairing != null) {
+            update(
+              () => error = lan.pairing != null ? s.lanPairing : s.lanFailure,
+            );
+          } else if (!lan.addAddress(address)) {
+            update(() => error = s.lanInvalidAddress);
+          } else {
+            Navigator.pop(ctx);
+          }
+        }
+
+        return ORDialog(
+          title: s.lanEnterAddress,
           width: 420,
           closeTooltip: s.cancel,
           actions: [
@@ -454,43 +537,21 @@ Future<void> showLanAddress(BuildContext context, LanDirectory lan) async {
               variant: ORButtonVariant.secondary,
               onPressed: () => Navigator.pop(ctx),
             ),
-            ORButton(
-              label: s.add,
-              onPressed: () {
-                if (lan.addAddress(address.text)) {
-                  Navigator.pop(ctx);
-                  return;
-                }
-                update(() => error = s.lanInvalidAddress);
-              },
-            ),
+            ORButton(label: s.add, onPressed: submit),
           ],
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (ips.isNotEmpty && lan.visible) ...[
-                ORQrPlaceholder(
-                  size: 176,
-                  data: Uri(
-                    scheme: 'openremote',
-                    host: 'lan',
-                    queryParameters: {'address': ips[index]},
-                  ).toString(),
-                  expired: false,
-                  expiredLabel: s.refresh,
-                ),
-                TextButton(
-                  onPressed: ips.length > 1
-                      ? () => update(() => index = (index + 1) % ips.length)
-                      : null,
-                  child: Text(ips[index]),
-                ),
-              ],
               Text(s.lanAddressHint, style: ctx.or.text.label),
               const SizedBox(height: ORSpace.md),
               ORTextField(
-                controller: address,
+                autofocus: true,
                 placeholder: '192.168.1.10:52100',
+                onChanged: (value) {
+                  address = value;
+                  if (error != null) update(() => error = null);
+                },
+                onSubmitted: (_) => submit(),
               ),
               if (error != null)
                 Text(
@@ -501,12 +562,10 @@ Future<void> showLanAddress(BuildContext context, LanDirectory lan) async {
                 ),
             ],
           ),
-        ),
-      ),
-    );
-  } finally {
-    address.dispose();
-  }
+        );
+      },
+    ),
+  );
 }
 
 class LanInfo extends StatelessWidget {

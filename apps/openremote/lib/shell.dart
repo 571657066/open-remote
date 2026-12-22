@@ -29,6 +29,7 @@ import 'awdl_notice.dart';
 import 'chrome.dart';
 import 'debug_env.dart';
 import 'dialogs.dart';
+import 'lan_ui.dart';
 import 'mock.dart';
 import 'pages/all_devices.dart';
 import 'pages/assist.dart';
@@ -58,7 +59,11 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   bool _checkedAWDL = false;
-  String _selected = 'win-office';
+  String _selected = AppState.demoMode ? 'win-office' : 'all';
+
+  // Nearby devices are candidates, not yet part of the saved device list.
+  bool _showLanding(AppState g) =>
+      !g.loggedIn && (!g.supportsLan || g.lan.paired.isEmpty);
   int _tab = 0;
   final _tabScroll = List.generate(3, (_) => ScrollController());
   StreamSubscription<void>? _sessionWatch;
@@ -221,7 +226,9 @@ class _AppShellState extends State<AppShell> {
     final profile = _profile;
     final local = g.supportsLan && !g.loggedIn;
     if (local) {
-      if (_selected == 'assist' || _selected == 'favorites') _selected = 'all';
+      if (_showLanding(g) || _selected == 'assist' || _selected == 'favorites') {
+        _selected = 'all';
+      }
       if (_tab == 1) _tab = 0;
     }
     final visibleTab = local && _tab == 2 ? 1 : _tab;
@@ -350,47 +357,44 @@ class _AppShellState extends State<AppShell> {
         ),
       ),
       sections: [
-        if (g.showDevices)
-          ORSidebarSection(
-            id: 'devices',
-            title: s.myDevices,
-            icon: ORIcons.devices,
-            items: [
-              for (final d in g.remoteControlDevices)
-                ORSidebarItem(
-                  id: d.id,
-                  label: d.name,
-                  presence: d.controlPresence,
+        ORSidebarSection(
+          id: 'devices',
+          title: s.myDevices,
+          icon: ORIcons.devices,
+          items: [
+            for (final d in g.showDevices
+                ? g.remoteControlDevices
+                : const <MockDevice>[])
+              ORSidebarItem(
+                id: d.id,
+                label: d.name,
+                presence: d.controlPresence,
+                muted: d.controlPresence == ORPresence.offline,
+                leading: ORPlatformIcon(
+                  platform: d.platform,
+                  size: 24,
                   muted: d.controlPresence == ORPresence.offline,
-                  leading: ORPlatformIcon(
-                    platform: d.platform,
-                    size: 24,
-                    muted: d.controlPresence == ORPresence.offline,
-                  ),
-                  trailing: g.controlling(d) || d.beingControlled
-                      ? const DeviceConnectionBadge(count: 1)
-                      : null,
                 ),
-              ORSidebarItem(
-                id: 'all',
-                label: s.allDevices,
-                icon: _selected == 'all' ? ORIcons.devicesSelected : ORIcons.devices,
+                trailing: g.controlling(d) || d.beingControlled
+                    ? const DeviceConnectionBadge(count: 1)
+                    : null,
               ),
-            ],
-          )
-        else
-          ORSidebarSection(
-            id: 'devices',
-            title: s.myDevices,
-            icon: ORIcons.devices,
-            items: [
+            ORSidebarItem(
+              id: 'all',
+              label: s.allDevices,
+              icon: _selected == 'all' ? ORIcons.devicesSelected : ORIcons.devices,
+            ),
+            if (g.supportsLan && !_showLanding(g))
               ORSidebarItem(
-                id: 'all',
-                label: s.allDevices,
-                icon: _selected == 'all' ? ORIcons.devicesSelected : ORIcons.devices,
+                id: 'lan-pairing',
+                label: s.lanPairTitle,
+                icon: Icons.lan_outlined,
+                trailing: g.nearby.isEmpty
+                    ? null
+                    : Text('${g.nearby.length}', style: context.or.text.caption),
               ),
-            ],
-          ),
+          ],
+        ),
         if (g.loggedIn || !g.supportsLan) ORSidebarSection(
           id: 'assist',
           title: s.assist,
@@ -431,7 +435,8 @@ class _AppShellState extends State<AppShell> {
       _ when device != null && g.showDevices => DeviceDetailPage(
         device: device,
       ),
-      _ when !g.showDevices => const LandingPage(),
+      _ when _showLanding(g) => const LandingPage(),
+      'lan-pairing' when g.supportsLan => const LanPairingPage(),
       _ => AllDevicesPage(onOpen: (d) => setState(() => _selected = d.id)),
     };
     return Column(
@@ -477,7 +482,7 @@ class _AppShellState extends State<AppShell> {
       children: [
         tab(
           0,
-          g.showDevices
+          !_showLanding(g)
               ? DeviceListPage(
                   onOpenControlled: () => _pushDevicePage(
                     (ctx) => ControlledPage(onBack: () => Navigator.pop(ctx)),

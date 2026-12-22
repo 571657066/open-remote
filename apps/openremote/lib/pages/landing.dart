@@ -22,9 +22,11 @@ import 'package:openremote_ui/openremote_ui.dart';
 
 import '../chrome.dart';
 import '../dialogs.dart';
+import '../lan_ui.dart';
+import '../state.dart';
 import '../strings.dart';
 
-/// Signed-out page: device illustration and a sign-in call to action.
+/// Signed-out device home with sign-in and, on native clients, LAN pairing.
 /// Defaults to the device home; [pageTitle], [title] and [message] reuse it
 /// for other pages that need an account (remote assist).
 class LandingPage extends StatelessWidget {
@@ -38,6 +40,7 @@ class LandingPage extends StatelessWidget {
     final m = context.or.metrics;
     final c = context.or.colors;
     final t = context.or.text;
+    final canPair = pageTitle == null && AppScope.of(context).supportsLan;
     final content = ColoredBox(
       color: m.isMobileLayout ? c.background : c.surface,
       child: Column(children: [
@@ -54,14 +57,37 @@ class LandingPage extends StatelessWidget {
                 const SizedBox(height: ORSpace.sm),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 360),
-                  child: Text(message ?? s.landingHint, style: t.label, textAlign: TextAlign.center),
+                  child: Text(
+                    message ?? (canPair ? s.lanWelcome : s.landingHint),
+                    style: t.label,
+                    textAlign: TextAlign.center,
+                  ),
                 ),
                 const SizedBox(height: ORSpace.xl),
-                ORButton(
-                  label: s.loginNow,
-                  icon: AppIcons.forward,
-                  size: ORButtonSize.large,
-                  onPressed: () => showLoginDialog(context),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: ORSpace.md,
+                  runSpacing: ORSpace.sm,
+                  children: [
+                    ORButton(
+                      label: canPair ? s.login : s.loginNow,
+                      icon: AppIcons.forward,
+                      size: canPair && m.isMobileLayout
+                          ? ORButtonSize.medium
+                          : ORButtonSize.large,
+                      onPressed: () => showLoginDialog(context),
+                    ),
+                    if (canPair)
+                      ORButton(
+                        label: s.lanPairTitle,
+                        icon: Icons.lan_outlined,
+                        variant: ORButtonVariant.secondary,
+                        size: m.isMobileLayout
+                            ? ORButtonSize.medium
+                            : ORButtonSize.large,
+                        onPressed: () => showLanPairing(context),
+                      ),
+                  ],
                 ),
               ]),
             ),

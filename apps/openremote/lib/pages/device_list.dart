@@ -18,12 +18,10 @@
 // Contributor ______________________.
 
 import 'package:material_ui/material_ui.dart';
-
-import '../lan_ui.dart';
-
 import 'package:openremote_client/openremote_client.dart';
 import 'package:openremote_ui/openremote_ui.dart';
 
+import '../lan_ui.dart';
 import '../mock.dart';
 import '../state.dart';
 import '../strings.dart';
@@ -177,7 +175,6 @@ class DeviceListPage extends StatelessWidget {
                       if (!g.refreshingDirectory &&
                           g.loggedIn &&
                           g.connected &&
-                          g.nearby.isEmpty &&
                           g.deviceSyncFailure == null &&
                           online.isEmpty &&
                           offline.isEmpty)
@@ -186,28 +183,47 @@ class DeviceListPage extends StatelessWidget {
                           child: OREmptyState(
                             icon: ORDeviceCenterIcons.devicesOther,
                             title: s.noControllableDevices,
-                            message: s.noControllableDevicesHint,
+                            message: g.supportsLan ? s.lanEmptyAccountHint : s.noControllableDevicesHint,
                           ),
                         )
                       else if (online.isNotEmpty || offline.isNotEmpty) ...[
-                        ORCollapsibleGroup(
-                          key: const ValueKey('online-devices'),
-                          title: s.onlineDevices,
-                          count: online.length,
-                          trailingChevron: true,
-                          child: cards(online),
-                        ),
-                        const SizedBox(height: ORSpace.lg),
-                        ORCollapsibleGroup(
-                          key: ValueKey(showPairedOffline ? 'offline-paired' : 'offline-devices'),
-                          title: s.offlineDevices,
-                          count: offline.length,
-                          initiallyExpanded: showPairedOffline,
-                          trailingChevron: true,
-                          child: cards(offline),
+                        if (online.isNotEmpty || !g.supportsLan)
+                          ORCollapsibleGroup(
+                            key: const ValueKey('online-devices'),
+                            title: s.onlineDevices,
+                            count: online.length,
+                            trailingChevron: true,
+                            child: cards(online),
+                          ),
+                        if ((online.isNotEmpty && offline.isNotEmpty) || !g.supportsLan)
+                          const SizedBox(height: ORSpace.lg),
+                        if (offline.isNotEmpty || !g.supportsLan)
+                          ORCollapsibleGroup(
+                            key: ValueKey(showPairedOffline ? 'offline-paired' : 'offline-devices'),
+                            title: s.offlineDevices,
+                            count: offline.length,
+                            initiallyExpanded: showPairedOffline,
+                            trailingChevron: true,
+                            child: cards(offline),
+                          ),
+                      ],
+                      if (g.supportsLan) ...[
+                        if (devices.isNotEmpty) ...[
+                          const SizedBox(height: ORSpace.inset),
+                          Divider(height: 1, thickness: 0.5, color: c.border),
+                          const SizedBox(height: ORSpace.sm),
+                        ],
+                        Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 48),
+                            child: ORButton(
+                              label: s.lanPairTitle,
+                              variant: ORButtonVariant.ghost,
+                              onPressed: () => showLanPairing(context),
+                            ),
+                          ),
                         ),
                       ],
-                      const NearbyDevices(),
                     ],
                   ),
                 ),
