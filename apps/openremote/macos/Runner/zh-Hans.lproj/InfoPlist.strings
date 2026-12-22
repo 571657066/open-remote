@@ -1,0 +1,5 @@
+"CFBundleDisplayName" = "开源远控";
+"CFBundleName" = "开源远控";
+"NSLocalNetworkUsageDescription" = "开源远控需要访问本地网络，才能连接局域网内的自建服务器和设备。";
+"NSMicrophoneUsageDescription" = "开启远程麦克风时，开源远控会将这台 Mac 的麦克风转发到被控 Mac。";
+"NSAppleEventsUsageDescription" = "开源远控在你确认远程电源请求后使用系统事件重启或关闭这台 Mac。";

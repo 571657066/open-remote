@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Open Remote</string>
+    <string name="accessibility_keyboard_label">Open Remote Keyboard Peripheral</string>
+    <string name="accessibility_keyboard_description">Forwards Android-reserved external keyboard shortcuts (such as Alt+Tab and Meta) to your remote computer while a session is in the foreground. Does not read screen content or collect data.</string>
+</resources>

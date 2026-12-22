@@ -1,0 +1,80 @@
+Open Remote Linux Host — Third-Party Software Notices and Licenses
+==================================================================
+
+This distribution of Open Remote Linux Host uses OpenRemote under CPAL-1.0 (run the open-remote binary with
+"licenses" for the license and source location), permissive open-source
+components (MIT / BSD / Apache-2.0 / ISC / zlib) and LGPL v2.1+ FFmpeg loaded
+dynamically as shared libraries. No GPL components (such as libx264) are linked
+or bundled. The desktop viewer GUI (`OpenRemote`) additionally loads the system
+`libpulse` (`libpulse.so.0`, LGPL-2.1+) dynamically at runtime via `dlopen` for
+controller microphone input enumeration and capture via PulseAudio / PipeWire
+(`pipewire-pulse`); the headless host worker (`open-remote-linux-worker`) does
+not load or link `libpulse`.
+
+----------------------------------------------------------------------
+1. FFmpeg (8.1.4) — GNU Lesser General Public License v2.1 or later (LGPL-2.1+)
+----------------------------------------------------------------------
+Dynamically loaded at runtime via dlopen (`libavcodec.so`, `libavutil.so`,
+`libswscale.so`). Configured with `--disable-gpl --disable-nonfree --enable-shared`
+and `--enable-encoder=h264_vaapi,h264_nvenc,hevc_vaapi,libopenh264`.
+Includes Open Remote's NVENC live-bitrate update patch (`scripts/windows-ffmpeg.patch`).
+The full LGPL v2.1 license text and exact build manifest are shipped alongside
+the FFmpeg shared libraries in `licenses/`.
+For corresponding source see the matching ffmpeg-8.1.4-source.zip on the
+release download page. Rebuild from upstream FFmpeg 8.1.4 using
+`scripts/build-linux-ffmpeg.sh` and `scripts/windows-ffmpeg.patch`.
+
+----------------------------------------------------------------------
+2. Cisco OpenH264 (v2.6.0) — BSD-2-Clause License
+----------------------------------------------------------------------
+Dynamically loaded software H.264 encoder fallback (`libopenh264.so`) used when
+neither VAAPI nor NVENC hardware encoding is available.
+Full BSD-2-Clause license text is shipped in `licenses/openh264-BSD.txt`.
+
+----------------------------------------------------------------------
+3. FFmpeg nv-codec-headers (n11.1.5.3) — MIT License
+----------------------------------------------------------------------
+Build-time NVENC API headers used to compile FFmpeg's `h264_nvenc` encoder
+without linking proprietary CUDA/NVIDIA SDK binaries.
+Full MIT license text is shipped in `licenses/nv-codec-headers-MIT.txt`.
+
+----------------------------------------------------------------------
+4. libopus — BSD-3-Clause License
+----------------------------------------------------------------------
+Loaded dynamically at runtime via `dlopen("libopus.so.0")` from the host system
+for 48 kHz stereo audio encoding.
+
+----------------------------------------------------------------------
+5. X.Org X11 client libraries & zlib — MIT/X11 and zlib Licenses
+----------------------------------------------------------------------
+Dynamically linked system libraries: `libX11`, `libXext`, `libXdamage`,
+`libXrandr`, `libXtst`, `libXfixes`, and `zlib`.
+
+----------------------------------------------------------------------
+6. openuur (Design / Implementation Reference) — MIT License
+----------------------------------------------------------------------
+Selected Linux X11 desktop capture (XShm + XDamage + RandR), XTest input,
+XFixes cursor/clipboard, and graphical session environment discovery patterns
+were adapted from openuur under the MIT License:
+
+MIT License
+
+Copyright (c) 2026 Jel1ySpot
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -1,0 +1,5 @@
+"CFBundleDisplayName" = "Open Remote";
+"CFBundleName" = "Open Remote";
+"NSLocalNetworkUsageDescription" = "Open Remote needs local network access to connect to self-hosted servers and devices on your LAN.";
+"NSMicrophoneUsageDescription" = "When remote microphone is enabled, Open Remote forwards this Mac's microphone to the controlled Mac.";
+"NSAppleEventsUsageDescription" = "Open Remote uses system events to restart or shut down this Mac after you confirm a remote power request.";

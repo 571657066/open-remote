@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">開源遠控</string>
+    <string name="accessibility_keyboard_label">開源遠控鍵盤外設</string>
+    <string name="accessibility_keyboard_description">僅在遠控會話前景處理外接鍵盤被系統佔用的快捷鍵（如 Alt+Tab、Win/Cmd），不讀取螢幕內容，不收集或上傳任何資料。</string>
+</resources>

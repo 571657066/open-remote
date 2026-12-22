@@ -1,0 +1,1148 @@
+// SPDX-License-Identifier: CPAL-1.0
+// OpenRemote original portions only. See THIRD_PARTY.md.
+// The contents of this file are subject to the Common Public Attribution License Version
+// 1.0 (the "License"); you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0. The
+// License is based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have
+// been added to cover use of software over a computer network and provide for limited
+// attribution for the Original Developer. In addition, Exhibit A has been modified to be
+// consistent with Exhibit B.
+// Software distributed under the License is distributed on an "AS IS" basis, WITHOUT
+// WARRANTY OF ANY KIND, either express or implied. See the License for the specific
+// language governing rights and limitations under the License.
+// The Original Code is OpenRemote (original portions only).
+// The Original Developer is not the Initial Developer and is __________. If left blank,
+// the Original Developer is the Initial Developer.
+// The Initial Developer of the Original Code is pepedd864. All portions of the code
+// written by pepedd864 are Copyright (c) 2026 pepedd864. All Rights Reserved.
+// Contributor ______________________.
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:pub_semver/pub_semver.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'release_installer.dart';
+
+enum UpdateStatus {
+  idle,
+  checking,
+  current,
+  available,
+  externalAvailable,
+  unavailable,
+}
+
+enum UpdateTransfer {
+  idle,
+  downloading,
+  preparing,
+  ready,
+  installing,
+  permission,
+  confirmation,
+  failed,
+}
+
+class AppRelease {
+  const AppRelease(this.version, this.tag, this.notes);
+
+  final Version version;
+  final String tag;
+  final String notes;
+}
+
+class _DownloadMetadata {
+  const _DownloadMetadata({
+    required this.tag,
+    required this.asset,
+    required this.sha256,
+    this.totalBytes,
+    this.etag,
+    this.lastModified,
+  });
+
+  final String tag;
+  final String asset;
+  final String sha256;
+  final int? totalBytes;
+  final String? etag;
+  final String? lastModified;
+
+  String? get ifRange {
+    final e = etag?.trim();
+    if (e != null &&
+        e.isNotEmpty &&
+        !e.startsWith('W/') &&
+        !e.startsWith('w/')) {
+      return e;
+    }
+    final lm = lastModified?.trim();
+    if (lm != null && lm.isNotEmpty) return lm;
+    return null;
+  }
+
+  Map<String, Object?> toJson() => {
+    'tag': tag,
+    'asset': asset,
+    'totalBytes': totalBytes,
+    'etag': etag,
+    'lastModified': lastModified,
+    'sha256': sha256,
+  };
+
+  static _DownloadMetadata? tryParse(String raw) {
+    try {
+      final data = jsonDecode(raw);
+      if (data is! Map<String, dynamic>) return null;
+      final tag = data['tag'];
+      final asset = data['asset'];
+      final digest = data['sha256'];
+      final total = data['totalBytes'];
+      final etag = data['etag'];
+      final lastModified = data['lastModified'];
+      if (tag is! String ||
+          tag.isEmpty ||
+          asset is! String ||
+          asset.isEmpty ||
+          digest is! String ||
+          digest.isEmpty) {
+        return null;
+      }
+      if (total != null && (total is! int || total <= 0)) return null;
+      if (etag != null && etag is! String) return null;
+      if (lastModified != null && lastModified is! String) return null;
+      return _DownloadMetadata(
+        tag: tag,
+        asset: asset,
+        sha256: digest.toLowerCase(),
+        totalBytes: total as int?,
+        etag: etag as String?,
+        lastModified: lastModified as String?,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+class _ContentRange {
+  const _ContentRange(this.start, this.end, this.total);
+
+  final int start;
+  final int end;
+  final int? total;
+
+  static final _pattern = RegExp(
+    r'^bytes\s+(\d+)-(\d+)/(\d+|\*)$',
+    caseSensitive: false,
+  );
+
+  static _ContentRange? parse(String? raw) {
+    if (raw == null) return null;
+    final match = _pattern.firstMatch(raw.trim());
+    if (match == null) return null;
+    final start = int.tryParse(match.group(1)!);
+    final end = int.tryParse(match.group(2)!);
+    final totalGroup = match.group(3)!;
+    final total = totalGroup == '*' ? null : int.tryParse(totalGroup);
+    if (start == null || end == null || end < start) return null;
+    if (totalGroup != '*' && (total == null || end >= total)) return null;
+    return _ContentRange(start, end, total);
+  }
+}
+
+class _RetryableDownloadException implements Exception {
+  const _RetryableDownloadException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class _ChecksumMismatchException implements Exception {
+  const _ChecksumMismatchException();
+}
+
+class _DownloadCanceledException implements Exception {
+  const _DownloadCanceledException();
+}
+
+class ReleaseUpdates extends ChangeNotifier {
+  ReleaseUpdates({
+    http.Client? client,
+    Future<PackageInfo> Function()? installedBuild,
+    TargetPlatform? platform,
+    ReleaseInstaller? installer,
+    Future<void> Function(Duration)? retryDelay,
+    Future<bool> Function(Uri)? openExternalUrl,
+    this.includePreviews = const bool.fromEnvironment(
+      'OPENREMOTE_UPDATE_PREVIEWS',
+    ),
+    String updateBaseUrl = const String.fromEnvironment(
+      'OPENREMOTE_UPDATE_BASE_URL',
+    ),
+  }) : _client = client ?? http.Client(),
+       _installedBuild = installedBuild ?? PackageInfo.fromPlatform,
+       _platform = platform ?? defaultTargetPlatform,
+       _installer =
+           installer ?? ReleaseInstaller(platform ?? defaultTargetPlatform),
+       _retryDelay = retryDelay ?? Future<void>.delayed,
+       _openExternalUrl = openExternalUrl ?? _launchExternalUrl,
+       _customBaseUri = _parseCustomBaseUri(updateBaseUrl);
+
+  static Uri? _parseCustomBaseUri(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final parsed = Uri.tryParse(trimmed);
+    if (parsed == null ||
+        (parsed.scheme != 'http' && parsed.scheme != 'https') ||
+        parsed.host.isEmpty) {
+      return null;
+    }
+    final normalizedPath = parsed.path.endsWith('/')
+        ? parsed.path
+        : '${parsed.path}/';
+    return parsed.replace(path: normalizedPath, query: null, fragment: null);
+  }
+
+  static const _repository = 'pepedd864/open-remote-releases';
+  static final _tagPattern = RegExp(
+    r'^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$',
+  );
+  static const _retryBackoffs = [
+    Duration(seconds: 1),
+    Duration(seconds: 2),
+    Duration(seconds: 4),
+    Duration(seconds: 8),
+    Duration(seconds: 16),
+  ];
+
+  static Future<bool> _launchExternalUrl(Uri uri) =>
+      launchUrl(uri, mode: LaunchMode.externalApplication);
+
+  final http.Client _client;
+  final Future<PackageInfo> Function() _installedBuild;
+  final TargetPlatform _platform;
+  final ReleaseInstaller _installer;
+  final Future<void> Function(Duration) _retryDelay;
+  final Future<bool> Function(Uri) _openExternalUrl;
+  final bool includePreviews;
+  final Uri? _customBaseUri;
+  Timer? _timer;
+  Future<void>? _pending;
+  Future<void>? _previousCleanup;
+  bool _disposed = false;
+  bool _handoff = false;
+  bool _linuxAutoInstall = false;
+  bool _linuxReady = false;
+  Directory? _download;
+  Directory? _stage;
+  File? _archive;
+  String? _downloadTag;
+  String? _checksum;
+
+  UpdateStatus status = UpdateStatus.idle;
+  UpdateTransfer transfer = UpdateTransfer.idle;
+  int? downloadPercent;
+  String? transferError;
+  AppRelease? release;
+  AppRelease? installedRelease;
+  PackageInfo? installedBuild;
+  Version? minimumVersion;
+  bool installedYanked = false;
+  bool _yankDismissed = false;
+
+  bool get updateRequired =>
+      minimumVersion != null &&
+      installedBuild != null &&
+      Version.parse(installedBuild!.version) < minimumVersion!;
+  bool get showUpdateNotice =>
+      updateRequired || (installedYanked && !_yankDismissed);
+
+  void dismissYankNotice() {
+    if (updateRequired) return;
+    _yankDismissed = true;
+    notifyListeners();
+  }
+
+  static Version? _policyVersion(Object? raw) {
+    if (raw is! String) return null;
+    final tag = raw.startsWith('v') ? raw : 'v$raw';
+    return _tagPattern.hasMatch(tag) ? Version.parse(tag.substring(1)) : null;
+  }
+
+  String? get _packageName => kIsWeb
+      ? null
+      : switch (_platform) {
+          TargetPlatform.macOS => 'open-remote-macos-arm64.zip',
+          TargetPlatform.windows => 'open-remote-windows-x64.zip',
+          TargetPlatform.android => 'open-remote-android-preview.apk',
+          TargetPlatform.linux =>
+            _linuxAutoInstall ? 'open-remote-linux-x64.deb' : null,
+          _ => null,
+        };
+
+  bool get isIOS => !kIsWeb && _platform == TargetPlatform.iOS;
+  bool get isAndroid => !kIsWeb && _platform == TargetPlatform.android;
+  bool get isLinux => !kIsWeb && _platform == TargetPlatform.linux;
+  bool get canDownload => _packageName != null;
+  bool get supported => canDownload || isIOS || isLinux;
+  bool get supportsRemoteInstall => canDownload && !isAndroid && !isLinux;
+  bool get previousInstallFailed =>
+      (canDownload || isLinux) && _installer.previousInstallFailed;
+  Future<PackageInfo> readInstalledBuild() async =>
+      installedBuild ??= await _installedBuild();
+  bool get busy => switch (transfer) {
+    UpdateTransfer.downloading ||
+    UpdateTransfer.preparing ||
+    UpdateTransfer.installing => true,
+    _ => false,
+  };
+  bool get canInstall =>
+      _stage != null || ((isAndroid || _linuxReady) && _archive != null);
+  String? get downloadedArchivePath => _archive?.path;
+  bool get isLinuxPkexecMissing =>
+      isLinux &&
+      transfer == UpdateTransfer.confirmation &&
+      (transferError == 'update_linux_pkexec_missing' ||
+          transferError == 'update_linux_pkexec_missing_manual');
+
+  Uri _customUri(String relativePath) =>
+      _customBaseUri!.resolve(relativePath.replaceFirst(RegExp(r'^/+'), ''));
+
+  Uri? get releasePageUri {
+    final selected = release;
+    if (selected == null) return null;
+    if (_customBaseUri != null) {
+      return _customUri('releases/tag/${selected.tag}');
+    }
+    return Uri.https(
+      'github.com',
+      '/$_repository/releases/tag/${selected.tag}',
+    );
+  }
+
+  Future<bool> openReleasePage() async {
+    final uri = releasePageUri;
+    if (_disposed || uri == null) return false;
+    return _openExternalUrl(uri);
+  }
+
+  void pause() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  void start() {
+    if (!supported || _timer != null) return;
+    if (canDownload || isLinux) {
+      if (_installer.previousInstallFailed) {
+        _setTransfer(UpdateTransfer.failed, 'update_install_failed');
+      }
+      _previousCleanup = _installer.cleanPreviousDownload();
+    }
+    unawaited(check());
+    _timer = Timer.periodic(const Duration(days: 1), (_) => unawaited(check()));
+  }
+
+  Future<void> check() {
+    if (_disposed || !supported || busy || _handoff) {
+      return Future.value();
+    }
+    return _pending ??= _check().whenComplete(() => _pending = null);
+  }
+
+  Future<void> _check() async {
+    final previousStatus = status;
+    status = UpdateStatus.checking;
+    notifyListeners();
+    try {
+      if (isLinux) {
+        _linuxAutoInstall = await _installer.canInstallLinuxDeb();
+        if (_disposed) return;
+      }
+      final build = installedBuild ?? await _installedBuild();
+      if (_disposed) return;
+      installedBuild = build;
+      final version = Version.parse(build.version);
+      final uri = _customBaseUri != null
+          ? _customUri('update-feed.json')
+          : Uri.https(
+              'raw.githubusercontent.com',
+              '/$_repository/master/.github/update-feed.json',
+            );
+      final response = await _client
+          .get(uri, headers: {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode != 200) {
+        throw StateError('Update source returned HTTP ${response.statusCode}');
+      }
+      // Existing feeds are arrays. An envelope can also withdraw a tag
+      // after the release itself has been removed from the list.
+      final feed = jsonDecode(utf8.decode(response.bodyBytes));
+      final policy = feed is Map ? feed : const {};
+      final updates = (feed is List ? feed : policy['releases']) as List;
+      final entries = updates.whereType<Map<String, dynamic>>();
+      final withdrawn = <Version>{};
+      final yanked = policy['yanked'];
+      if (yanked is List) {
+        withdrawn.addAll(yanked.map(_policyVersion).whereType<Version>());
+      }
+      for (final entry in entries) {
+        final tag = entry['tag_name'];
+        if (entry['yanked'] == true &&
+            entry['draft'] != true &&
+            tag is String &&
+            _tagPattern.hasMatch(tag)) {
+          withdrawn.add(Version.parse(tag.substring(1)));
+        }
+      }
+      final globalMinimum = _policyVersion(policy['min_version']);
+      Version? minimum = globalMinimum;
+      AppRelease? newest;
+      AppRelease? current;
+      for (final entry in entries) {
+        final tag = entry['tag_name'];
+        if (tag is! String ||
+            !_tagPattern.hasMatch(tag) ||
+            entry['draft'] == true ||
+            (!includePreviews && entry['prerelease'] == true)) {
+          continue;
+        }
+        if (_packageName != null) {
+          final assets = entry['assets'];
+          if (assets is! List ||
+              !assets.whereType<Map>().any(
+                (asset) => asset['name'] == _packageName,
+              )) {
+            continue;
+          }
+        }
+        final candidate = Version.parse(tag.substring(1));
+        if (withdrawn.contains(candidate)) continue;
+        final body = entry['body'];
+        final entryRelease = AppRelease(
+          candidate,
+          tag,
+          body is String ? body.trim() : '',
+        );
+        if (candidate == version) current = entryRelease;
+        if (candidate > version &&
+            (newest == null || candidate > newest.version)) {
+          newest = entryRelease;
+          minimum = globalMinimum ?? _policyVersion(entry['min_version']);
+        }
+      }
+      if (_disposed) return;
+      // Keep a prepared installer pinned unless the feed explicitly
+      // withdraws it or raises the minimum beyond its version.
+      final prepared = _policyVersion(_downloadTag);
+      if (_archive != null && prepared != null) {
+        if (withdrawn.contains(prepared) ||
+            (minimum != null && prepared < minimum)) {
+          final stage = _stage;
+          final archive = _archive!;
+          _stage = null;
+          _archive = null;
+          _linuxReady = false;
+          _downloadTag = null;
+          _checksum = null;
+          downloadPercent = null;
+          transfer = UpdateTransfer.idle;
+          transferError = null;
+          await _remove(stage);
+          await _deleteFile(archive);
+          if (_disposed) return;
+        } else {
+          newest = release;
+        }
+      }
+      minimumVersion = minimum;
+      installedYanked = withdrawn.contains(version);
+      if (!installedYanked) _yankDismissed = false;
+      if (minimum != null && newest != null && newest.version < minimum) {
+        newest = null;
+      }
+      release = newest;
+      installedRelease = current;
+      status = newest == null
+          ? (installedYanked || updateRequired
+                ? UpdateStatus.unavailable
+                : UpdateStatus.current)
+          : canDownload
+          ? UpdateStatus.available
+          : UpdateStatus.externalAvailable;
+      if (canDownload) {
+        await _cleanStalePartial(newest?.tag, version);
+      }
+    } catch (_) {
+      if (_disposed) return;
+      status = _archive == null ? UpdateStatus.unavailable : previousStatus;
+    }
+    notifyListeners();
+  }
+
+  Future<void> download() async {
+    await _pending;
+    final selected = release;
+    final asset = _packageName;
+    if (_disposed || selected == null || asset == null || busy || canInstall) {
+      return;
+    }
+    await _previousCleanup;
+    if (_disposed) return;
+    var staging = false;
+    try {
+      if (_downloadTag != selected.tag || _archive == null) {
+        _download ??= await _installer.downloadDirectory();
+        final dir = _download!;
+        final finalFile = File.fromUri(dir.uri.resolve(asset));
+        final partFile = File.fromUri(dir.uri.resolve('$asset.part'));
+        final metaFile = File.fromUri(dir.uri.resolve('$asset.part.json'));
+
+        var meta = await _readMetadata(metaFile);
+        if (meta != null && (meta.tag != selected.tag || meta.asset != asset)) {
+          await _deletePartialFiles(partFile, metaFile, finalFile);
+          meta = null;
+          downloadPercent = null;
+        }
+        if (meta != null && await partFile.exists()) {
+          final existing = await partFile.length();
+          if (meta.totalBytes != null &&
+              meta.totalBytes! > 0 &&
+              existing <= meta.totalBytes!) {
+            final pct = (existing * 100 ~/ meta.totalBytes!)
+                .clamp(0, 100)
+                .toInt();
+            if (downloadPercent == null || pct > downloadPercent!) {
+              downloadPercent = pct;
+            }
+          }
+        } else if (meta == null) {
+          downloadPercent = null;
+        }
+        _setTransfer(UpdateTransfer.downloading);
+
+        final digest = await _expectedChecksum(selected.tag, asset);
+        if (_disposed) return;
+
+        if (!await partFile.exists() && await finalFile.exists()) {
+          if (await _sha256File(finalFile) == digest) {
+            downloadPercent = 100;
+            _archive = finalFile;
+            _downloadTag = selected.tag;
+            _checksum = digest;
+          } else {
+            await _deleteFile(finalFile);
+          }
+        }
+
+        if (_archive == null) {
+          if (meta == null || meta.sha256 != digest) {
+            await _deletePartialFiles(partFile, metaFile, finalFile);
+            meta = _DownloadMetadata(
+              tag: selected.tag,
+              asset: asset,
+              sha256: digest,
+            );
+            await _writeMetadata(metaFile, meta);
+            downloadPercent = null;
+            notifyListeners();
+          } else if (!await partFile.exists()) {
+            meta = _DownloadMetadata(
+              tag: selected.tag,
+              asset: asset,
+              sha256: digest,
+            );
+            await _writeMetadata(metaFile, meta);
+          }
+
+          await _downloadAssetResumable(
+            tag: selected.tag,
+            asset: asset,
+            expectedDigest: digest,
+            partFile: partFile,
+            metaFile: metaFile,
+            initialMeta: meta,
+          );
+          if (_disposed) return;
+
+          final actualDigest = await _sha256File(partFile);
+          if (actualDigest != digest) {
+            await _deletePartialFiles(partFile, metaFile, finalFile);
+            await _removeIfEmpty(dir);
+            downloadPercent = null;
+            throw const _ChecksumMismatchException();
+          }
+          if (await finalFile.exists()) {
+            await _deleteFile(finalFile);
+          }
+          await partFile.rename(finalFile.path);
+          await _deleteFile(metaFile);
+          downloadPercent = 100;
+          _archive = finalFile;
+          _downloadTag = selected.tag;
+          _checksum = digest;
+        }
+      } else {
+        _setTransfer(UpdateTransfer.downloading);
+      }
+
+      if (_disposed) return;
+      if (isAndroid) {
+        await _offerAndroid();
+      } else if (isLinux) {
+        staging = true;
+        _setTransfer(UpdateTransfer.preparing);
+        await _installer.validateLinuxPackage(
+          _archive!,
+          _checksum!,
+          selected.version.toString(),
+        );
+        if (_disposed) return;
+        _linuxReady = true;
+        _setTransfer(UpdateTransfer.ready);
+      } else {
+        staging = true;
+        _setTransfer(UpdateTransfer.preparing);
+        final stage = await _installer.stage(
+          _archive!,
+          _checksum!,
+          selected.version.toString(),
+        );
+        if (_disposed) {
+          await _remove(stage);
+          return;
+        }
+        _stage = stage;
+        _setTransfer(UpdateTransfer.ready);
+      }
+    } on _DownloadCanceledException {
+      return;
+    } catch (error) {
+      _setTransfer(
+        UpdateTransfer.failed,
+        error is PlatformException
+            ? error.code
+            : staging
+            ? 'update_install_failed'
+            : 'update_download_failed',
+      );
+    }
+  }
+
+  Future<void> install(Future<void> Function() prepareToQuit) async {
+    await _pending;
+    if (_disposed || busy || !canInstall) return;
+    if (isAndroid) {
+      await _offerAndroid();
+      return;
+    }
+    if (isLinux) {
+      await _installLinux(prepareToQuit);
+      return;
+    }
+    _setTransfer(UpdateTransfer.installing);
+    _handoff = true;
+    try {
+      await _installer.restart(_stage!, _download!, prepareToQuit);
+    } catch (_) {
+      _handoff = false;
+      _setTransfer(UpdateTransfer.failed, 'update_install_failed');
+    }
+  }
+
+  Future<void> _installLinux(Future<void> Function() prepareToQuit) async {
+    final archive = _archive;
+    final download = _download;
+    if (archive == null || download == null) return;
+    _setTransfer(UpdateTransfer.installing);
+    _handoff = true;
+    try {
+      final outcome = await _installer.installLinuxDeb(
+        archive,
+        download,
+        prepareToQuit,
+      );
+      if (_disposed) return;
+      switch (outcome) {
+        case LinuxInstallOutcome.installed:
+          return;
+        case LinuxInstallOutcome.pkexecMissing:
+          _handoff = false;
+          final opened = await _installer.openLinuxDownloadFallback(archive);
+          _setTransfer(
+            UpdateTransfer.confirmation,
+            opened
+                ? 'update_linux_pkexec_missing'
+                : 'update_linux_pkexec_missing_manual',
+          );
+        case LinuxInstallOutcome.authCanceled:
+          _handoff = false;
+          final opened = await _installer.openLinuxDownloadFallback(archive);
+          _setTransfer(
+            UpdateTransfer.confirmation,
+            opened
+                ? 'update_linux_auth_canceled'
+                : 'update_linux_auth_canceled_manual',
+          );
+        case LinuxInstallOutcome.failed:
+          _handoff = false;
+          _setTransfer(UpdateTransfer.failed, 'update_install_failed');
+      }
+    } catch (_) {
+      _handoff = false;
+      _setTransfer(UpdateTransfer.failed, 'update_install_failed');
+    }
+  }
+
+  Future<void> _offerAndroid() async {
+    _setTransfer(UpdateTransfer.installing);
+    try {
+      final permission = await _installer.requestAndroidInstall(
+        _archive!,
+        _downloadTag!.substring(1),
+      );
+      _setTransfer(
+        permission ? UpdateTransfer.permission : UpdateTransfer.confirmation,
+      );
+    } catch (error) {
+      _setTransfer(
+        UpdateTransfer.failed,
+        error is PlatformException ? error.code : 'update_install_failed',
+      );
+    }
+  }
+
+  Future<String> _expectedChecksum(String tag, String asset) async {
+    final response = await _assetResponse(tag, 'SHA256SUMS.txt');
+    final buffer = BytesBuilder(copy: false);
+    await for (final bytes in response.stream.timeout(
+      const Duration(seconds: 25),
+    )) {
+      if (_disposed) throw const _DownloadCanceledException();
+      if (buffer.length + bytes.length > 256 * 1024) {
+        throw const FormatException('Update checksums file is too large');
+      }
+      buffer.add(bytes);
+    }
+    final pattern = RegExp(
+      '^([a-fA-F0-9]{64})\\s+\\*?${RegExp.escape(asset)}\$',
+    );
+    for (final line in const LineSplitter().convert(
+      utf8.decode(buffer.takeBytes()),
+    )) {
+      final match = pattern.firstMatch(line.trim());
+      if (match != null) return match.group(1)!.toLowerCase();
+    }
+    throw const FormatException('Missing update checksum');
+  }
+
+  Future<void> _downloadAssetResumable({
+    required String tag,
+    required String asset,
+    required String expectedDigest,
+    required File partFile,
+    required File metaFile,
+    required _DownloadMetadata initialMeta,
+  }) async {
+    const maxBytes = 512 * 1024 * 1024;
+    var meta = initialMeta;
+    var retries = 0;
+
+    while (true) {
+      if (_disposed) throw const _DownloadCanceledException();
+      var existing = await partFile.exists() ? await partFile.length() : 0;
+      if (existing > maxBytes ||
+          (meta.totalBytes != null && existing > meta.totalBytes!)) {
+        await _deleteFile(partFile);
+        existing = 0;
+        meta = _DownloadMetadata(
+          tag: tag,
+          asset: asset,
+          sha256: expectedDigest,
+        );
+        await _writeMetadata(metaFile, meta);
+      }
+
+      final requestHeaders = <String, String>{};
+      if (existing > 0) {
+        requestHeaders['Range'] = 'bytes=$existing-';
+        final ifRange = meta.ifRange;
+        if (ifRange != null) {
+          requestHeaders['If-Range'] = ifRange;
+        }
+      }
+
+      try {
+        final response = await _assetResponse(
+          tag,
+          asset,
+          headers: requestHeaders,
+          acceptedStatuses: const {200, 206, 416},
+        );
+
+        if (response.statusCode == 416) {
+          await _drain(response);
+          if (existing == 0) {
+            throw StateError('Update asset returned HTTP 416 with empty part');
+          }
+          return;
+        }
+
+        final responseLength = _headerContentLength(response);
+        final responseEtag = _header(response.headers, 'etag')?.trim();
+        final responseLastModified = _header(
+          response.headers,
+          'last-modified',
+        )?.trim();
+
+        late final FileMode fileMode;
+        late final int initialReceived;
+        late final int? totalLength;
+        late final int? expectedAttemptEnd;
+
+        if (response.statusCode == 206) {
+          final range = _ContentRange.parse(
+            _header(response.headers, 'content-range'),
+          );
+          final validatorMismatch =
+              (responseEtag != null &&
+                  meta.etag != null &&
+                  responseEtag != meta.etag) ||
+              (meta.etag == null &&
+                  responseLastModified != null &&
+                  meta.lastModified != null &&
+                  responseLastModified != meta.lastModified);
+          final startMismatch = range == null || range.start != existing;
+          final totalMismatch =
+              range == null ||
+              range.total == null ||
+              (meta.totalBytes != null && range.total != meta.totalBytes);
+          final span = range == null ? null : range.end - range.start + 1;
+          final spanMismatch =
+              span == null ||
+              (responseLength != null && responseLength != span);
+          final totalTooLarge =
+              range?.total != null &&
+              (range!.total! <= 0 || range.total! > maxBytes);
+
+          if (existing == 0 ||
+              startMismatch ||
+              totalMismatch ||
+              spanMismatch ||
+              validatorMismatch ||
+              totalTooLarge) {
+            await _drain(response);
+            throw const FormatException('Invalid 206 Content-Range response');
+          }
+
+          fileMode = FileMode.writeOnlyAppend;
+          initialReceived = existing;
+          totalLength = range.total;
+          expectedAttemptEnd = range.end + 1;
+          meta = _DownloadMetadata(
+            tag: tag,
+            asset: asset,
+            sha256: expectedDigest,
+            totalBytes: totalLength,
+            etag: responseEtag ?? meta.etag,
+            lastModified: responseLastModified ?? meta.lastModified,
+          );
+          await _writeMetadata(metaFile, meta);
+        } else {
+          if (responseLength != null &&
+              (responseLength <= 0 || responseLength > maxBytes)) {
+            await _drain(response);
+            throw const FormatException('Invalid update size');
+          }
+          fileMode = FileMode.writeOnly;
+          initialReceived = 0;
+          totalLength = responseLength;
+          expectedAttemptEnd = responseLength;
+          meta = _DownloadMetadata(
+            tag: tag,
+            asset: asset,
+            sha256: expectedDigest,
+            totalBytes: totalLength,
+            etag: responseEtag,
+            lastModified: responseLastModified,
+          );
+          await _writeMetadata(metaFile, meta);
+        }
+
+        var received = initialReceived;
+        _updateDownloadPercent(received, totalLength);
+        final handle = await partFile.open(mode: fileMode);
+        try {
+          await for (final chunk in response.stream.timeout(
+            const Duration(seconds: 30),
+          )) {
+            if (_disposed) throw const _DownloadCanceledException();
+            received += chunk.length;
+            if (received > maxBytes) {
+              throw const FormatException('Invalid update size');
+            }
+            await handle.writeFrom(chunk);
+            _updateDownloadPercent(received, totalLength);
+          }
+        } finally {
+          await handle.close();
+        }
+
+        if (_disposed) throw const _DownloadCanceledException();
+        if (received == 0) {
+          throw const _RetryableDownloadException('Empty update stream');
+        }
+        if (expectedAttemptEnd != null && received < expectedAttemptEnd) {
+          throw const _RetryableDownloadException('Incomplete update stream');
+        }
+        if (expectedAttemptEnd != null && received > expectedAttemptEnd) {
+          throw const FormatException('Update stream exceeded expected size');
+        }
+        if (totalLength != null && received < totalLength) {
+          continue;
+        }
+        return;
+      } catch (error) {
+        if (_disposed || error is _DownloadCanceledException) {
+          throw const _DownloadCanceledException();
+        }
+        if (!_isRetryable(error) || retries >= _retryBackoffs.length) {
+          rethrow;
+        }
+        final delay = _retryBackoffs[retries++];
+        await _retryDelay(delay);
+        if (_disposed) throw const _DownloadCanceledException();
+      }
+    }
+  }
+
+  Future<http.StreamedResponse> _assetResponse(
+    String tag,
+    String filename, {
+    Map<String, String> headers = const {},
+    Set<int> acceptedStatuses = const {200},
+  }) async {
+    var uri = _customBaseUri != null
+        ? _customUri('releases/download/$tag/$filename')
+        : Uri.https(
+            'github.com',
+            '/$_repository/releases/download/$tag/$filename',
+          );
+    for (var hop = 0; hop < 5; hop++) {
+      final request = http.Request('GET', uri)
+        ..followRedirects = false
+        ..headers.addAll(headers);
+      final response = await _client
+          .send(request)
+          .timeout(const Duration(seconds: 20));
+      if (acceptedStatuses.contains(response.statusCode)) return response;
+      final location = _header(response.headers, 'location');
+      await _drain(response);
+      if (response.statusCode == 429 ||
+          (response.statusCode >= 500 && response.statusCode < 600)) {
+        throw _RetryableDownloadException(
+          'Update asset returned HTTP ${response.statusCode}',
+        );
+      }
+      if (response.statusCode < 300 ||
+          response.statusCode >= 400 ||
+          location == null) {
+        throw StateError('Update asset returned HTTP ${response.statusCode}');
+      }
+      final next = uri.resolve(location);
+      final allowedRedirect = _customBaseUri != null
+          ? next.scheme == _customBaseUri.scheme &&
+                next.host == _customBaseUri.host &&
+                next.port == _customBaseUri.port &&
+                next.userInfo.isEmpty
+          : next.scheme == 'https' &&
+                next.userInfo.isEmpty &&
+                (!next.hasPort || next.port == 443) &&
+                const {
+                  'release-assets.githubusercontent.com',
+                  'objects.githubusercontent.com',
+                }.contains(next.host);
+      if (!allowedRedirect) {
+        throw const FormatException(
+          'Unrecognized GitHub release asset redirect',
+        );
+      }
+      uri = next;
+    }
+    throw const FormatException('Too many GitHub asset redirects');
+  }
+
+  Future<void> _cleanStalePartial(
+    String? activeTag,
+    Version installedVersion,
+  ) async {
+    await _previousCleanup;
+    if (_disposed) return;
+    final asset = _packageName;
+    if (asset == null) return;
+    final dir = _download ?? await _installer.existingDownloadDirectory();
+    if (dir == null || !await dir.exists()) return;
+    final finalFile = File.fromUri(dir.uri.resolve(asset));
+    final partFile = File.fromUri(dir.uri.resolve('$asset.part'));
+    final metaFile = File.fromUri(dir.uri.resolve('$asset.part.json'));
+    final meta = await _readMetadata(metaFile);
+
+    var stale = false;
+    if (meta == null) {
+      if (await partFile.exists() || await metaFile.exists()) {
+        stale = true;
+      }
+    } else if (meta.asset != asset) {
+      stale = true;
+    } else if (activeTag != null && meta.tag != activeTag) {
+      stale = true;
+    } else if (activeTag == null && _tagPattern.hasMatch(meta.tag)) {
+      final metaVersion = Version.parse(meta.tag.substring(1));
+      if (metaVersion <= installedVersion) {
+        stale = true;
+      }
+    }
+
+    if (stale) {
+      await _deletePartialFiles(partFile, metaFile, finalFile);
+      await _removeIfEmpty(dir);
+      if (_downloadTag != null && _downloadTag != activeTag) {
+        _downloadTag = null;
+        _checksum = null;
+        _archive = null;
+      }
+      downloadPercent = null;
+      if (transfer == UpdateTransfer.failed) {
+        transfer = UpdateTransfer.idle;
+        transferError = null;
+      }
+    }
+  }
+
+  bool _isRetryable(Object error) =>
+      error is _RetryableDownloadException ||
+      error is http.ClientException ||
+      error is SocketException ||
+      error is HttpException ||
+      error is TimeoutException ||
+      error is HandshakeException ||
+      error is TlsException;
+
+  void _updateDownloadPercent(int received, int? total) {
+    if (_disposed || total == null || total <= 0) return;
+    final value = (received * 100 ~/ total).clamp(0, 100).toInt();
+    if (downloadPercent == null || value > downloadPercent!) {
+      downloadPercent = value;
+      notifyListeners();
+    }
+  }
+
+  static String? _header(Map<String, String> headers, String name) {
+    final direct = headers[name];
+    if (direct != null) return direct;
+    final lower = name.toLowerCase();
+    for (final entry in headers.entries) {
+      if (entry.key.toLowerCase() == lower) return entry.value;
+    }
+    return null;
+  }
+
+  static int? _headerContentLength(http.StreamedResponse response) {
+    if (response.contentLength != null) return response.contentLength;
+    final raw = _header(response.headers, 'content-length');
+    return raw == null ? null : int.tryParse(raw.trim());
+  }
+
+  static Future<void> _drain(http.StreamedResponse response) async {
+    final subscription = response.stream.listen((_) {});
+    await subscription.cancel();
+  }
+
+  static Future<String> _sha256File(File file) async =>
+      (await sha256.bind(file.openRead()).first).toString();
+
+  static Future<_DownloadMetadata?> _readMetadata(File file) async {
+    try {
+      if (!await file.exists()) return null;
+      return _DownloadMetadata.tryParse(await file.readAsString());
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  static Future<void> _writeMetadata(File file, _DownloadMetadata meta) async {
+    final temp = File('${file.path}.tmp');
+    await temp.writeAsString(jsonEncode(meta.toJson()), flush: true);
+    await temp.rename(file.path);
+  }
+
+  static Future<void> _deleteFile(File file) async {
+    try {
+      if (await file.exists()) await file.delete();
+    } on FileSystemException {
+      // File may already be absent.
+    }
+  }
+
+  static Future<void> _deletePartialFiles(
+    File partFile,
+    File metaFile,
+    File finalFile,
+  ) async {
+    await _deleteFile(partFile);
+    await _deleteFile(metaFile);
+    await _deleteFile(File('${metaFile.path}.tmp'));
+    await _deleteFile(finalFile);
+  }
+
+  Future<void> _removeIfEmpty(Directory dir) async {
+    try {
+      if (!await dir.exists()) return;
+      if (await dir.list().isEmpty) {
+        await dir.delete();
+        if (_download?.path == dir.path) _download = null;
+      }
+    } on FileSystemException {
+      // Directory may have been removed or populated concurrently.
+    }
+  }
+
+  void _setTransfer(UpdateTransfer value, [String? error]) {
+    if (_disposed) return;
+    transfer = value;
+    transferError = error;
+    notifyListeners();
+  }
+
+  Future<void> _remove(Directory? directory) async {
+    if (directory == null) return;
+    try {
+      await directory.delete(recursive: true);
+    } on FileSystemException {
+      // A canceled request or the operating system may already have removed it.
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+    _client.close();
+    if (!_handoff && transfer != UpdateTransfer.confirmation) {
+      unawaited(_remove(_stage));
+    }
+    super.dispose();
+  }
+}

@@ -1,0 +1,5 @@
+"CFBundleDisplayName" = "开源远控";
+"CFBundleName" = "开源远控";
+"NSLocalNetworkUsageDescription" = "开源远控需要存取區域網路，才能連線區域網路內的自建伺服器與裝置。";
+"NSMicrophoneUsageDescription" = "開啟遠端麥克風時，开源远控會將這台 Mac 的麥克風轉發到被控 Mac。";
+"NSAppleEventsUsageDescription" = "开源远控在你確認遠端電源請求後使用系統事件重新啟動或關閉這台 Mac。";

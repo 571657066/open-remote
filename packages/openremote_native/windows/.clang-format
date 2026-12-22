@@ -1,0 +1,3 @@
+BasedOnStyle: Google
+# Keep include order: windows.h and platform headers must not be reordered.
+SortIncludes: Never

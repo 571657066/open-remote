@@ -1,0 +1,7 @@
+"CFBundleDisplayName" = "开源远控";
+"CFBundleName" = "开源远控";
+"NSCameraUsageDescription" = "掃描其他开源远控裝置顯示的登入二維碼。";
+"NSFaceIDUsageDescription" = "解鎖遠端電腦前確認你的身分。";
+"NSLocalNetworkUsageDescription" = "开源远控會在區域網路內直連你的裝置，以獲得更低延遲的遠端控制體驗。";
+"NSMicrophoneUsageDescription" = "在工作階段中開啟麥克風時，將本機麥克風聲音傳送到遠端電腦。";
+"NSPhotoLibraryAddUsageDescription" = "將從電腦下載的照片和影片儲存到系統相簿。";

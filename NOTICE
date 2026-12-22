@@ -1,0 +1,40 @@
+OpenRemote
+Copyright (c) 2026 pepedd864
+Powered by OpenRemote
+https://github.com/pepedd864/open-remote
+
+The original portions of OpenRemote are available under CPAL-1.0.
+The Initial Developer and Original Developer are pepedd864. Exhibit B
+requires the attribution above in Larger Works too. No graphic is required.
+See LICENSE for the governing terms. No alternative license is offered here.
+
+Source for a release: https://github.com/pepedd864/open-remote
+Select the tag matching the distributed version and build. For modified
+builds the distributor must identify the actual corresponding source,
+including build and installation scripts, and document dated changes.
+Retain access for the periods in section 3.2. Network use is addressed in
+section 15. Distributing a binary alone does not provide source access.
+
+Third-party code, data, fonts and drivers retain their own terms.
+See THIRD_PARTY.md and the accompanying license texts. Copies previously
+provided under other licenses retain those terms. No trademark rights are
+granted by CPAL. This notice does not amend the license.
+
+2026-12-22  Initial CPAL licensing of OpenRemote's original portions.
+            Added attribution displays, source information and notices.
+
+Scope for files that cannot carry comments
+------------------------------------------
+For project-owned build metadata and resources without a source comment
+syntax in apps/, packages/, cmd/, internal/, deploy/ and scripts/, the
+following notice applies to original portions. Third-party materials
+listed in THIRD_PARTY.md retain their own licenses. Generated files follow
+their inputs. The blank optional alternate-license clause in the license
+template grants no additional license.
+
+The contents of this file are subject to the Common Public Attribution License Version 1.0 (the “License”); you may not use this file except in compliance with the License. You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0. The License is based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have been added to cover use of software over a computer network and provide for limited attribution for the Original Developer. In addition, Exhibit A has been modified to be consistent with Exhibit B.
+Software distributed under the License is distributed on an “AS IS” basis, WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for the specific language governing rights and limitations under the License.
+The Original Code is OpenRemote (original portions only).
+The Original Developer is not the Initial Developer and is __________. If left blank, the Original Developer is the Initial Developer.
+The Initial Developer of the Original Code is pepedd864. All portions of the code written by pepedd864 are Copyright (c) 2026 pepedd864. All Rights Reserved.
+Contributor ______________________.

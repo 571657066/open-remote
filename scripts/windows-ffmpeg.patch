@@ -1,0 +1,69 @@
+--- a/libavcodec/nvenc.c
++++ b/libavcodec/nvenc.c
+@@ -3012,9 +3012,6 @@
+         }
+ 
+         if (reconfig_bitrate) {
+-            params.resetEncoder = 1;
+-            params.forceIDR = 1;
+-
+             needs_encode_config = 1;
+             needs_reconfig = 1;
+         }
+--- a/libavcodec/qsvenc.c
++++ b/libavcodec/qsvenc.c
+@@ -2578,7 +2578,9 @@
+ static int update_parameters(AVCodecContext *avctx, QSVEncContext *q,
+                              const AVFrame *frame)
+ {
+-    int needReset = 0, ret = 0;
++    int needReset = 0, ret = 0, other, bitrate_only;
++    mfxExtEncoderResetOption reset_option = { 0 };
++    mfxExtBuffer *ext[FF_ARRAY_ELEMS(q->extparam_internal) + 1];
+ 
+     if (!frame || avctx->codec_id == AV_CODEC_ID_MJPEG)
+         return 0;
+@@ -2589,12 +2591,15 @@
+     needReset |= update_rir(avctx, q);
+     needReset |= update_low_delay_brc(avctx, q);
+     needReset |= update_frame_rate(avctx, q);
++    other = needReset;
+     needReset |= update_bitrate(avctx, q);
+-    needReset |= update_pic_timing_sei(avctx, q);
++    bitrate_only = needReset && !other;
++    other = update_pic_timing_sei(avctx, q);
+     ret = update_min_max_qp(avctx, q);
+     if (ret < 0)
+         return ret;
+-    needReset |= ret;
++    needReset |= other | ret;
++    bitrate_only &= !other && !ret;
+     if (!needReset)
+         return 0;
+ 
+@@ -2620,6 +2625,16 @@
+         q->param.NumExtParam = q->nb_extparam_internal;
+     }
+ 
++    if (bitrate_only && q->param.NumExtParam < FF_ARRAY_ELEMS(ext)) {
++        // Keep the running sequence: no IDR for a bitrate change.
++        reset_option.Header.BufferId = MFX_EXTBUFF_ENCODER_RESET_OPTION;
++        reset_option.Header.BufferSz = sizeof(reset_option);
++        reset_option.StartNewSequence = MFX_CODINGOPTION_OFF;
++        memcpy(ext, q->param.ExtParam, q->param.NumExtParam * sizeof(*ext));
++        ext[q->param.NumExtParam++] = (mfxExtBuffer *)&reset_option;
++        q->param.ExtParam = ext;
++    }
++
+     // Flush codec before reset configuration.
+     while (ret != AVERROR(EAGAIN)) {
+         ret = encode_frame(avctx, q, NULL);
+@@ -2629,6 +2644,8 @@
+ 
+     av_log(avctx, AV_LOG_DEBUG, "Parameter change, call msdk reset.\n");
+     ret = MFXVideoENCODE_Reset(q->session, &q->param);
++    q->param.ExtParam = NULL; // rebuilt on every reset
++    q->param.NumExtParam = 0;
+     if (ret < 0)
+         return ff_qsv_print_error(avctx, ret, "Error during resetting");
+ 

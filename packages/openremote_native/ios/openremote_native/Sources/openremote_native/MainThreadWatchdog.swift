@@ -1,0 +1,1 @@
+../../../../macos/openremote_native/Sources/openremote_native/MainThreadWatchdog.swift

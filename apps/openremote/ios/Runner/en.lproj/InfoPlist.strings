@@ -1,0 +1,7 @@
+"CFBundleDisplayName" = "Open Remote";
+"CFBundleName" = "Open Remote";
+"NSCameraUsageDescription" = "Scan a login QR code displayed by another Open Remote device.";
+"NSFaceIDUsageDescription" = "Confirm your identity before unlocking a remote computer.";
+"NSLocalNetworkUsageDescription" = "Open Remote connects directly to your devices on the local network for low-latency remote control.";
+"NSMicrophoneUsageDescription" = "Send your microphone audio to the remote computer when you enable it during a session.";
+"NSPhotoLibraryAddUsageDescription" = "Save photos and videos you download from a computer to your photo library.";

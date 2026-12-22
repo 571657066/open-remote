@@ -1,0 +1,10 @@
+<data-extraction-rules>
+  <cloud-backup>
+    <exclude domain="file" path="logs/" />
+    <exclude domain="file" path="Transfers/Diagnostics/" />
+  </cloud-backup>
+  <device-transfer>
+    <exclude domain="file" path="logs/" />
+    <exclude domain="file" path="Transfers/Diagnostics/" />
+  </device-transfer>
+</data-extraction-rules>

@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+<!--
+SPDX-License-Identifier: CPAL-1.0
+OpenRemote original portions only. See THIRD_PARTY.md.
+The contents of this file are subject to the Common Public Attribution License Version
+1.0 (the "License"); you may not use this file except in compliance with the License.
+You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0. The
+License is based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have
+been added to cover use of software over a computer network and provide for limited
+attribution for the Original Developer. In addition, Exhibit A has been modified to be
+consistent with Exhibit B.
+Software distributed under the License is distributed on an "AS IS" basis, WITHOUT
+WARRANTY OF ANY KIND, either express or implied. See the License for the specific
+language governing rights and limitations under the License.
+The Original Code is OpenRemote (original portions only).
+The Original Developer is not the Initial Developer and is __________. If left blank,
+the Original Developer is the Initial Developer.
+The Initial Developer of the Original Code is pepedd864. All portions of the code
+written by pepedd864 are Copyright (c) 2026 pepedd864. All Rights Reserved.
+Contributor ______________________.
+-->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex, nofollow">
+  <title>服务器管理 · Open Remote</title>
+  <link rel="icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script defer src="/admin/admin-sort.js"></script>
+  <script defer src="/admin/admin.js"></script>
+</head>
+<body>
+  <section id="signin" class="signin" hidden>
+    <div class="card">
+      <img src="/icon-192.png" alt="" width="44" height="44">
+      <h1>服务器管理</h1>
+      <p class="muted">使用管理员账号登录。管理员必须已开启两步验证。</p>
+      <form id="password-form">
+        <label>邮箱<input name="user" type="email" autocomplete="username" autocapitalize="none" required maxlength="254"></label>
+        <label>密码<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
+        <button type="submit">下一步</button>
+      </form>
+      <form id="code-form" hidden>
+        <label><span id="code-label">两步验证码</span><input name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="16"></label>
+        <button type="submit">登录</button>
+        <button type="button" id="code-mode" class="link">改用恢复码</button>
+        <button type="button" id="code-back" class="link">返回</button>
+      </form>
+      <p id="signin-status" class="status" role="status"></p>
+      <small>Powered by OpenRemote<br>Copyright (c) 2026 pepedd864<br><a rel="noreferrer" href="https://github.com/pepedd864/open-remote">https://github.com/pepedd864/open-remote</a> · CPAL-1.0</small>
+    </div>
+  </section>
+
+  <div id="app" class="app" hidden>
+    <aside class="nav">
+      <div class="brand"><img src="/icon-192.png" alt="" width="28" height="28"><span>Open Remote 管理</span></div>
+      <nav id="tabs">
+        <button data-tab="overview" class="active">概览</button>
+        <button data-tab="accounts">账号</button>
+        <button data-tab="devices">设备</button>
+        <button data-tab="sessions">进行中会话</button>
+        <button data-tab="notifications">消息推送</button>
+        <button data-tab="events">审计日志</button>
+        <button data-tab="config">配置</button>
+      </nav>
+      <div class="who"><span id="who"></span><button id="signout" class="link">退出</button></div>
+      <small>Powered by OpenRemote<br>Copyright (c) 2026 pepedd864<br><a rel="noreferrer" href="https://github.com/pepedd864/open-remote">https://github.com/pepedd864/open-remote</a> · CPAL-1.0</small>
+    </aside>
+    <main>
+      <header class="bar">
+        <h2 id="title">概览</h2>
+        <button id="refresh" class="ghost">刷新</button>
+      </header>
+      <p id="privacy" hidden class="traffic-note"></p>
+      <p id="status" class="status" role="status"></p>
+
+      <section data-panel="overview">
+        <div id="stats" class="stats"></div>
+        <p class="traffic-note">中继入口为服务器收到的流量，出口为服务器对外发出的流量。按有效载荷统计，不含协议头和实例内转发。今日流量合计收发，自服务器今日 0 点或信令启动时起算。</p>
+      </section>
+
+      <section data-panel="accounts" hidden>
+        <div class="table-wrap"><table>
+          <thead><tr><th>邮箱</th><th>创建时间</th><th>注册 IP</th><th>最后登录</th><th>登录 IP</th><th>设备</th><th>在线</th><th>两步验证</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody id="accounts"></tbody>
+        </table></div>
+      </section>
+
+      <section data-panel="devices" hidden>
+        <div class="table-wrap"><table>
+          <thead><tr><th>设备</th><th>平台</th><th>账号</th><th>状态</th><th>连接 IP</th><th>最近连接</th><th>最后在线</th><th>操作</th></tr></thead>
+          <tbody id="devices"></tbody>
+        </table></div>
+      </section>
+
+      <section data-panel="sessions" hidden>
+        <form id="session-filter" class="filters">
+          <input type="search" name="ip" placeholder="按主控或被控 IP 筛选" aria-label="会话 IP">
+          <button class="ghost" type="submit">筛选</button>
+          <button class="link" type="reset">清除</button>
+        </form>
+        <p class="traffic-note">上行为被控端发出的画面等数据，下行为被控端收到的数据。每 5 秒刷新，悬停可查看来源。</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>控制方</th><th>主控 IP</th><th>被控设备</th><th>被控 IP</th><th>类型</th><th>路径</th><th>被控端上行</th><th>被控端下行</th><th>延迟</th><th>开始时间</th><th>时长</th><th>操作</th></tr></thead>
+          <tbody id="sessions"></tbody>
+        </table></div>
+      </section>
+
+      <section data-panel="notifications" hidden>
+        <form id="notify-form" class="notify-form">
+          <div class="notify-fields">
+            <div class="notify-row">
+              <label>消息类型
+                <select name="category">
+                  <option value="notice">公告消息</option>
+                  <option value="maintenance">维护通知</option>
+                  <option value="update">版本更新</option>
+                  <option value="event">活动消息</option>
+                </select>
+              </label>
+              <label class="grow">标题<input name="title" type="text" placeholder="例如：服务器升级公告，点击查看详情" required maxlength="80"></label>
+            </div>
+            <label>详细内容<textarea name="body" rows="4" placeholder="输入推送给本服务器所有登录用户的消息详情（支持直接粘贴 https:// 链接）…" required maxlength="2000"></textarea></label>
+            <div class="notify-row">
+              <label class="grow">跳转网页链接（可选）<input name="url" type="url" placeholder="https://example.com/announcement" maxlength="512"></label>
+              <label>按钮文字（可选）<input name="linkLabel" type="text" placeholder="例如：查看详情" maxlength="40"></label>
+            </div>
+          </div>
+          <div class="notify-actions">
+            <span class="sub">发送后，当前服务器所有在线用户会立即在顶部消息中心收到红点提醒，离线用户下次登录也会看到。</span>
+            <button type="submit">发送全服推送</button>
+          </div>
+        </form>
+        <div class="table-wrap"><table>
+          <thead><tr><th>类型</th><th>标题</th><th>内容 / 链接</th><th>发布人</th><th>发布时间</th><th>操作</th></tr></thead>
+          <tbody id="notifications"></tbody>
+        </table></div>
+      </section>
+
+      <section data-panel="events" hidden>
+        <form id="event-filter" class="filters">
+          <input name="user" type="search" placeholder="按账号筛选" autocapitalize="none">
+          <input name="ip" type="search" placeholder="按来源或会话 IP 筛选" aria-label="审计 IP">
+          <select name="type"><option value="">全部类型</option></select>
+          <button type="submit" class="ghost">筛选</button>
+          <button class="link" type="reset">清除</button>
+        </form>
+        <div class="table-wrap"><table>
+          <thead><tr><th>时间</th><th>类型</th><th>账号</th><th>操作人</th><th>设备</th><th>详情</th><th>时长</th><th>来源 IP</th><th>主控 IP</th><th>被控 IP</th></tr></thead>
+          <tbody id="events"></tbody>
+        </table></div>
+        <div class="pager"><button id="prev" class="ghost">上一页</button><span id="page"></span><button id="next" class="ghost">下一页</button></div>
+      </section>
+
+      <section data-panel="config" hidden>
+        <dl id="config" class="config"></dl>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

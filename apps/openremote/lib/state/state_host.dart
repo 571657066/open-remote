@@ -1,0 +1,395 @@
+// SPDX-License-Identifier: CPAL-1.0
+// OpenRemote original portions only. See THIRD_PARTY.md.
+// The contents of this file are subject to the Common Public Attribution License Version
+// 1.0 (the "License"); you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0. The
+// License is based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have
+// been added to cover use of software over a computer network and provide for limited
+// attribution for the Original Developer. In addition, Exhibit A has been modified to be
+// consistent with Exhibit B.
+// Software distributed under the License is distributed on an "AS IS" basis, WITHOUT
+// WARRANTY OF ANY KIND, either express or implied. See the License for the specific
+// language governing rights and limitations under the License.
+// The Original Code is OpenRemote (original portions only).
+// The Original Developer is not the Initial Developer and is __________. If left blank,
+// the Original Developer is the Initial Developer.
+// The Initial Developer of the Original Code is pepedd864. All portions of the code
+// written by pepedd864 are Copyright (c) 2026 pepedd864. All Rights Reserved.
+// Contributor ______________________.
+
+part of '../state.dart';
+
+/// Host-side approval for desktop, terminal and file transfer requests.
+extension AppStateHost on AppState {
+  // Unverified assistance always needs local consent. Same-account desktop
+  // and terminal requests use the same setting on every connection.
+  bool _needsLocalApproval(IncomingRequest request) =>
+      _requireApproval || (request.assist && !request.verified);
+
+  Future<void> answerFilesRequest(bool granted) async {
+    if (_filesRequest == null && _lanFilesRequest != null) {
+      _set(() => _lanFilesRequest = null);
+      _lanWorkers['files']?.send({
+        'kind': 'approval',
+        'mode': granted ? 'files' : 'deny',
+      });
+      return;
+    }
+    if (_filesRequest == null) return;
+    _set(() => _filesRequest = null);
+    _filesHost?.send({'kind': 'approval', 'mode': granted ? 'files' : 'deny'});
+  }
+
+  Future<String> _answerHost(ORRemoteHost host, String mode) => host.answer(
+    mode,
+    requestId: _hostRequestId,
+    privacy: _hostPrivacy,
+    lockOnEnd: _hostLockOnEnd,
+  );
+
+  // Repeated desktop mode changes make the main engine retain Metal
+  // resources across sessions. Session windows have separate engines.
+  Future<void> _boundHostCache() async {
+    if (_hostCacheBounded || kIsWeb || defaultTargetPlatform != TargetPlatform.macOS) return;
+    _hostCacheBounded = true;
+    try {
+      await SystemChannels.skia.invokeMethod<bool>(
+        'Skia.setResourceCacheMaxBytes',
+        24 * 1024 * 1024,
+      );
+    } on MissingPluginException {
+      // Embedders without a Skia context have no cache to bound.
+    } on PlatformException {
+      _hostCacheBounded = false;
+    }
+  }
+
+  /// Agent lifetime is independent of individual incoming sessions.
+  Future<void> _startHost() async {
+    _hostRetry?.cancel();
+    if (!_hostWanted || _host != null || !ORRemote.supported || !connected) {
+      return;
+    }
+    final session = client.session;
+    final device = client.device;
+    final server = client.server;
+    if (session == null || device == null || server == null) return;
+    final ORRemoteHost host;
+    try {
+      final available = await ORRemote.available();
+      if (!_hostWanted ||
+          _host != null ||
+          session.token != client.session?.token) {
+        return;
+      }
+      if (!available.host || !available.helper) {
+        if (available.host && !available.helper) {
+          _hostFailures++;
+          _scheduleHost();
+        }
+        return;
+      }
+      host = await ORRemoteHost.start(
+        server: server.toString(),
+        token: session.token,
+        device: device.id,
+        name: _effectiveDeviceName(device.name),
+        privacy: _hostPrivacy,
+        lockOnEnd: _hostLockOnEnd,
+      );
+    } on PlatformException {
+      _hostFailures++;
+      _scheduleHost();
+      return;
+    }
+    if (!_hostWanted || _host != null || session.token != client.session?.token) {
+      unawaited(host.stop());
+      return;
+    }
+    _host = host;
+    _hostOnline = false;
+    host.events.listen(
+      (e) => _onHostEvent(host, e),
+      onDone: () => _onHostEvent(host, const {'kind': 'ended'}),
+    );
+  }
+
+  Future<void> _startFilesHost(int epoch) async {
+    final server = client.server;
+    final device = client.device;
+    final session = client.session;
+    final platform = localPlatform();
+    if (!_hostWanted || epoch != _filesEpoch || _filesHost != null ||
+        (platform != 'macos' && platform != 'windows' && platform != 'linux') ||
+        server == null || device == null || session == null) {
+      return;
+    }
+    final FilesProcess host;
+    try {
+      host = await FilesProcess.start('files-host', server.toString());
+    } on FileHelperUnavailable {
+      return;
+    } catch (_) {
+      _scheduleFilesHost(epoch);
+      return;
+    }
+    if (!_hostWanted || epoch != _filesEpoch) {
+      host.stop();
+      return;
+    }
+    _filesHost = host;
+    StreamSubscription<Map<String, dynamic>>? events;
+    void ended() {
+      if (!identical(host, _filesHost)) return;
+      events?.cancel().ignore();
+      host.stop();
+      _filesHost = null;
+      _set(() => _filesRequest = null);
+      _scheduleFilesHost(epoch);
+    }
+
+    events = host.events.listen((event) {
+      if (!identical(host, _filesHost)) return;
+      switch (event['kind']) {
+        case 'ready':
+          _filesFailures = 0;
+        case 'request':
+          final assist = event['assist'] == true;
+          final verified = event['verified'] == true;
+          if (!_requireApproval && (event['account'] == true || assist && verified)) {
+            host.send({'kind': 'approval', 'mode': 'files'});
+            return;
+          }
+          final requester = event['requester'] as Map<String, dynamic>?;
+          _set(() => _filesRequest = IncomingRequest(
+            name: requester?['name'] as String? ?? '',
+            platform: requester?['platform'] as String? ?? '',
+            control: false,
+            files: true,
+            assist: assist,
+            verified: verified,
+            requesterUser: event['requesterUser'] as String? ?? '',
+          ));
+        case 'connected':
+          if (_filesRequest != null) _set(() => _filesRequest = null);
+      }
+    }, onError: (Object _) => ended(), onDone: ended);
+    host.send({
+      'token': session.token,
+      'device': {
+        'id': device.id,
+        'name': device.name,
+        'platform': platform,
+        'accepts': true,
+      },
+    });
+  }
+
+  void _scheduleFilesHost(int epoch) {
+    if (!_hostWanted || epoch != _filesEpoch) return;
+    _filesRetry?.cancel();
+    final delay = 1 << min(_filesFailures++, 5);
+    _filesRetry = Timer(Duration(seconds: delay), () => _startFilesHost(epoch));
+  }
+
+  void _scheduleHost({bool afterSession = false}) {
+    if (!_hostWanted) return;
+    // Back off while it cannot even come online (server down, signed out).
+    final seconds = _hostFailures == 0 ? 1 : min(30, 1 << min(_hostFailures, 5));
+    _hostRetry?.cancel();
+    _hostRetry = Timer(
+      afterSession ? const Duration(milliseconds: 100) : Duration(seconds: seconds),
+      () => unawaited(_startHost()),
+    );
+  }
+
+  void _onHostEvent(ORRemoteHost host, Map<String, Object?> e) {
+    final local = identical(host, _lanHost);
+    if (!local && !identical(host, _host)) return;
+    final kind = e['kind'];
+    if (kind == 'request') {
+      if (_receivingHost != null && _receivingHost != host) {
+        unawaited(
+          host.answer(
+            'deny',
+            requestId: e['requestId'] as String?,
+            privacy: false,
+            lockOnEnd: false,
+          ),
+        );
+        return;
+      }
+      _receivingHost = host;
+      if (local) _lanHostReleased ??= Completer<void>();
+    }
+    if (local && (kind == 'offline' || kind == 'online')) return;
+    if (local && (kind == 'ended' || kind == 'session-ended')) {
+      if (kind == 'ended') _lanHost = null;
+      _lanHostReleased?.complete();
+      _lanHostReleased = null;
+    }
+    if (_receivingHost != host && kind != 'online' && kind != 'offline') {
+      if (!local && kind == 'ended') {
+        _host = null;
+        _scheduleHost();
+      }
+      return;
+    }
+    if (_incomingAWDLNotice.receive(e)) {
+      _notify();
+      return;
+    }
+    switch (e['kind']) {
+      case 'offline':
+        _hostOnline = false;
+      case 'online':
+        _hostOnline = true;
+        _hostFailures = 0;
+      case 'request':
+        _hostRequestId = e['requestId'] as String?;
+        final name = e['name'] as String?;
+        final assist = e['assist'] == true;
+        final verified = e['verified'] == true;
+        final requesterUser = e['requesterUser'] as String? ?? '';
+        _requestFrom = IncomingRequest(
+          name: name == null || name.isEmpty ? '' : name,
+          platform: e['platform'] as String? ?? '',
+          control: e['mode'] == 'control',
+          local: local,
+          assist: assist,
+          verified: verified,
+          requesterUser: requesterUser,
+        );
+        if (local?verified:!_needsLocalApproval(_requestFrom!)) {
+          unawaited(_answerHost(host, _requestFrom!.control ? 'control' : 'view'));
+          return;
+        }
+        _set(() => _request = _requestFrom);
+      case 'recovering':
+      case 'recovered':
+        _set(() => _hostRecovering = e['kind'] == 'recovering');
+      case 'connected':
+        logSessionStart('host');
+        lan.reportUsage(local ? 'lan' : 'account');
+        client.setLanBusy(local);
+        unawaited(_boundHostCache());
+        _hostRecovering = false;
+        final from = _requestFrom;
+        _set(() {
+          _request = null;
+          _incoming = IncomingSession(
+            name: from?.name ?? '',
+            platform: from?.platform ?? '',
+            control: e['mode'] == 'control',
+            local: local,
+            assist: from?.assist ?? false,
+            requesterUser: from?.requesterUser ?? '',
+          );
+          _controlled = true;
+          _controlledSince = DateTime.now();
+          // The full "本机被控中" page first; it collapses to the sidebar card.
+          _controlledExpanded = true;
+        });
+      case 'error':
+        final error = e['error'] as String?;
+        if (error == 'permission-screen' || error == 'permission-input') {
+          denied(error == 'permission-screen' ? 'screen' : 'input', 'host');
+          _set(() => _hostProblem = error);
+        }
+      case 'session-ended':
+      case 'ended':
+        _receivingHost = null;
+        _answerHandoff('deny');
+        lan.reportUsage('');
+        client.setLanBusy(false);
+        final exited = !local && e['kind'] == 'ended';
+        _hostRequestId = null;
+        _incomingAWDLNotice.close();
+        _incomingAWDLNotice = AWDLNotice();
+        final afterSession = _hostOnline && _incoming != null;
+        if (exited) {
+          _host = null;
+          if (!_hostOnline) _hostFailures++;
+          _hostOnline = false;
+        }
+        _hostRecovering = false;
+        _set(() {
+          _request = null;
+          _requestFrom = null;
+          if (_incoming != null) {
+            _incoming = null;
+            _controlled = false;
+          }
+        });
+        if (exited) _scheduleHost(afterSession: afterSession);
+    }
+  }
+
+  /// Bind a reply to the exact request shown, including after a timeout.
+  Future<void> answerRequest(String mode, {IncomingRequest? request}) async {
+    if (request != null && identical(request, _handoff?.request)) {
+      _answerHandoff(mode);
+      return;
+    }
+    final terminalId = request?.terminalId;
+    if (terminalId != null) {
+      final pending = _terminalRequests[terminalId];
+      if (pending == null || !identical(pending.request, request)) return;
+      _set(() => _terminalRequests.remove(terminalId));
+      pending.answer.complete(mode == 'terminal');
+      return;
+    }
+    if (request != null && !identical(request, _request)) return;
+    final host = _receivingHost;
+    _set(() => _request = null);
+    if (host != null) await _answerHost(host, mode);
+  }
+
+  /// Ends the incoming session (or, in the demo, the fake one).
+  void endIncoming() {
+    if (_incoming != null) {
+      unawaited(_receivingHost?.endSession(requestId: _hostRequestId));
+    } else {
+      controlled = false;
+    }
+  }
+
+  void _stopHost() {
+    final keep = _lanHost != null && _receivingHost == _lanHost;
+    if (!keep) {
+      lan.reportUsage('');
+      _receivingHost = null;
+      _incomingAWDLNotice.close();
+      _incomingAWDLNotice = AWDLNotice();
+      _hostRequestId = null;
+    }
+    secondDisplay.endSessions();
+    _hostWanted = false;
+    _stopTerminal();
+    _filesEpoch++;
+    _filesRetry?.cancel();
+    _filesFailures = 0;
+    _filesHost?.stop();
+    _filesHost = null;
+    _filesRequest = null;
+    closeFileTransferTabs(keepLocal: !_quitting && !_disposed);
+    for (final key in ProcessSessionWindows.allWindowKeys.toList()) {
+      if (key.startsWith('terminal:') &&
+          (_quitting || _disposed || !ProcessSessionWindows.isLocal(key))) {
+        ProcessSessionWindows.invoke(key, 'close').ignore();
+      }
+    }
+    unawaited(closeFileTransferWindows(keepLocal: !_quitting && !_disposed));
+    _hostRetry?.cancel();
+    final host = _host;
+    _host = null;
+    if (host != null) unawaited(host.stop());
+    if (keep) return;
+    _request = null;
+    _requestFrom = null;
+    if (_incoming != null) {
+      _incoming = null;
+      _controlled = false;
+    }
+  }
+}

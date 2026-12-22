@@ -1,0 +1,318 @@
+// SPDX-License-Identifier: CPAL-1.0
+// OpenRemote original portions only. See THIRD_PARTY.md.
+// The contents of this file are subject to the Common Public Attribution License Version
+// 1.0 (the "License"); you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0. The
+// License is based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have
+// been added to cover use of software over a computer network and provide for limited
+// attribution for the Original Developer. In addition, Exhibit A has been modified to be
+// consistent with Exhibit B.
+// Software distributed under the License is distributed on an "AS IS" basis, WITHOUT
+// WARRANTY OF ANY KIND, either express or implied. See the License for the specific
+// language governing rights and limitations under the License.
+// The Original Code is OpenRemote (original portions only).
+// The Original Developer is not the Initial Developer and is __________. If left blank,
+// the Original Developer is the Initial Developer.
+// The Initial Developer of the Original Code is pepedd864. All portions of the code
+// written by pepedd864 are Copyright (c) 2026 pepedd864. All Rights Reserved.
+// Contributor ______________________.
+
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:openremote_client/openremote_client.dart';
+import 'package:openremote_ui/openremote_ui.dart';
+
+import '../qr_pairing.dart';
+import '../state.dart';
+import '../strings.dart';
+import 'login.dart' show describeFailure;
+
+bool get canScanLoginQr =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS);
+
+class QrApprovalPage extends StatefulWidget {
+  const QrApprovalPage({super.key});
+
+  @override
+  State<QrApprovalPage> createState() => _QrApprovalPageState();
+}
+
+class _QrApprovalPageState extends State<QrApprovalPage> {
+  late final _client = AppScope.of(context).client;
+  StoredSession? _account;
+  String? _code;
+  QrRequest? _request;
+  String? _error;
+  bool _busy = false;
+  bool _approved = false;
+  int _cameraAttempt = 0;
+
+  void _onDetect(BarcodeCapture capture) {
+    if (_busy || _request != null || _error != null || _approved) return;
+    for (final barcode in capture.barcodes) {
+      if (barcode.rawValue case final String value
+          when barcode.format == BarcodeFormat.qrCode) {
+        unawaited(_scan(value));
+        break;
+      }
+    }
+  }
+
+  Future<void> _scan(String raw) async {
+    final s = S.of(context);
+    final account = _client.session;
+    final server = _client.server;
+    if (account == null || server == null) {
+      setState(() => _error = s.qrSignInFirst);
+      return;
+    }
+    final direct = QrScan.parse(raw);
+    final pairing = direct == null ? QrPairingCode.parse(raw) : null;
+    if (direct == null && pairing == null) {
+      setState(() => _error = s.qrInvalid);
+      return;
+    }
+    if (direct != null && direct.server != server) {
+      setState(() => _error = s.qrWrongServer);
+      return;
+    }
+
+    setState(() => _busy = true);
+    try {
+      final code = direct?.code ?? await joinQrPairing(pairing!, server);
+      if (!mounted) return;
+      if (_client.session?.token != account.token) {
+        setState(() => _error = s.qrSignInFirst);
+        return;
+      }
+      final request = await _client.qrInfo(code);
+      if (!mounted) return;
+      setState(() {
+        if (request.approved) {
+          _error = s.qrAlreadyApproved;
+        } else {
+          _account = account;
+          _code = code;
+          _request = request;
+        }
+      });
+    } on ORClientFailure catch (e) {
+      if (mounted) setState(() => _error = _failure(s, e));
+    } on StateError {
+      if (mounted) setState(() => _error = s.qrLanConnectFailed);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _approve() async {
+    final request = _request;
+    final code = _code;
+    final clientSession = _client.session;
+    if (_busy || request == null || code == null) return;
+    final s = S.of(context);
+    if (clientSession == null || clientSession.token != _account?.token) {
+      setState(() {
+        _request = null;
+        _error = s.qrSignInFirst;
+      });
+      return;
+    }
+    if (request.expires <= DateTime.now().millisecondsSinceEpoch ~/ 1000) {
+      setState(() {
+        _request = null;
+        _error = s.qrRequestExpired;
+      });
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await _client.approveQr(code);
+      if (mounted) setState(() => _approved = true);
+    } on ORClientFailure catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = _failure(s, e);
+        if (e.code == ORClientFailure.expired ||
+            e.code == ORClientFailure.notAuthenticated ||
+            e.code == 'http_409') {
+          _request = null;
+        }
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _failure(S s, ORClientFailure e) => switch (e.code) {
+    ORClientFailure.expired => s.qrRequestExpired,
+    ORClientFailure.notAuthenticated => s.qrSignInFirst,
+    'http_409' => s.qrAlreadyApproved,
+    _ => describeFailure(s, e),
+  };
+
+  void _scanAgain() {
+    setState(() {
+      _account = null;
+      _code = null;
+      _request = null;
+      _error = null;
+      _cameraAttempt++;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final c = context.or.colors;
+    return Scaffold(
+      backgroundColor: c.background,
+      appBar: ORTopBar.page(title: Text(s.scanQr)),
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.all(ORSpace.xl),
+              children: _content(context, s),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _content(BuildContext context, S s) {
+    final t = context.or.text;
+    final c = context.or.colors;
+    final request = _request;
+    final error = _error;
+    if (_approved) {
+      return [
+        Icon(
+          AppIcons.checkCircle,
+          size: 44,
+          opticalSize: AppIcons.opticalSizeFor(44),
+          color: c.online,
+        ),
+        const SizedBox(height: ORSpace.lg),
+        Text(s.qrApproved, textAlign: TextAlign.center, style: t.title),
+        const SizedBox(height: ORSpace.xl),
+        ORButton(
+          label: s.done,
+          expand: true,
+          onPressed: () => Navigator.pop(context),
+        ),
+      ];
+    }
+    if (request != null) {
+      final device = s.platformLabel(request.platform);
+      return [
+        Text(request.deviceName, style: t.title),
+        Text(device, style: t.caption.copyWith(color: c.textSecondary)),
+        const SizedBox(height: ORSpace.md),
+        Text('${s.myAccount}  ${_account?.user ?? ''}', style: t.body),
+        const SizedBox(height: ORSpace.xl),
+        Text(s.qrCheck, style: t.label),
+        const SizedBox(height: ORSpace.xs),
+        Text(
+          request.check,
+          style: t.mono.copyWith(fontSize: 26, letterSpacing: 4),
+        ),
+        const SizedBox(height: ORSpace.sm),
+        Text(s.qrCompareCode, style: t.body),
+        if (error != null) ...[
+          const SizedBox(height: ORSpace.md),
+          Text(error, style: t.caption.copyWith(color: c.danger)),
+        ],
+        const SizedBox(height: ORSpace.xl),
+        ORButton(
+          label: s.qrApprove,
+          expand: true,
+          onPressed: _busy ? null : _approve,
+        ),
+        const SizedBox(height: ORSpace.sm),
+        ORButton(
+          label: s.cancel,
+          expand: true,
+          variant: ORButtonVariant.ghost,
+          onPressed: _busy ? null : () => Navigator.pop(context),
+        ),
+      ];
+    }
+    if (_busy) return [ORLoadingState(message: s.loadingQrLogin)];
+    if (error != null || _client.session == null) {
+      return [
+        Text(
+          error ?? s.qrSignInFirst,
+          textAlign: TextAlign.center,
+          style: t.body,
+        ),
+        if (_client.session != null) ...[
+          const SizedBox(height: ORSpace.xl),
+          ORButton(label: s.qrScanAgain, expand: true, onPressed: _scanAgain),
+        ],
+      ];
+    }
+    return [
+      ClipRRect(
+        borderRadius: BorderRadius.circular(ORRadius.lg),
+        child: AspectRatio(
+          aspectRatio: 1,
+          child: MobileScanner(
+            key: ValueKey(_cameraAttempt),
+            onDetect: _onDetect,
+            overlayBuilder: (_, _) => const FractionallySizedBox(
+              widthFactor: 0.68,
+              heightFactor: 0.68,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border.fromBorderSide(
+                      BorderSide(color: Colors.white70, width: 2),
+                    ),
+                    borderRadius: BorderRadius.all(Radius.circular(14)),
+                  ),
+                ),
+              ),
+            ),
+            errorBuilder: (_, error) => ColoredBox(
+              color: c.surface,
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(ORSpace.lg),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        error.errorCode ==
+                                MobileScannerErrorCode.permissionDenied
+                            ? s.qrCameraDenied
+                            : s.qrCameraFailed,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: ORSpace.md),
+                      ORButton(label: s.refresh, onPressed: _scanAgain),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(height: ORSpace.lg),
+      Text(s.scanDesktopQr, textAlign: TextAlign.center, style: t.body),
+    ];
+  }
+}

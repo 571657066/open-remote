@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="remote_frames" path="remote-frames/" />
+    <cache-path name="app_updates" path="openremote-updates/" />
+    <files-path name="transfers" path="Transfers/" />
+    <external-path name="downloads" path="Download/OpenRemote/" />
+</paths>

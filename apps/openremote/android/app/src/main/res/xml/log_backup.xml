@@ -1,0 +1,4 @@
+<full-backup-content>
+    <exclude domain="file" path="logs/" />
+    <exclude domain="file" path="Transfers/Diagnostics/" />
+</full-backup-content>
