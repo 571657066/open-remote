@@ -247,6 +247,8 @@ When reporting a bug, include the app version and operating system of both devic
 
 ## License
 
-OpenRemote is licensed under the [Common Public Attribution License 1.0](LICENSE) (CPAL-1.0). You may use, modify and distribute it, including commercially. Modified versions that you distribute, or offer to others over a network, must make their source available and keep the attribution described in [NOTICE](NOTICE).
+The original portions of OpenRemote are licensed under the [Common Public Attribution License 1.0](LICENSE) (CPAL-1.0). You may use, modify and distribute them, including commercially.
+
+If you distribute the original or a modified version, or make either available to others over a network, provide the corresponding CPAL-covered source to those users and retain the required attribution. See [LICENSE](LICENSE) (sections 3, 14 and 15 and Exhibit B), [NOTICE](NOTICE) and the [redistribution checklist](docs/open-source-release.md).
 
 Third-party components keep their own licenses. See [THIRD_PARTY.md](THIRD_PARTY.md).

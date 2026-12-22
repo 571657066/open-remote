@@ -247,6 +247,8 @@ flutter run -d macos    # 也可以是 windows、linux 或已连接的手机
 
 ## 许可证
 
-OpenRemote 采用 [Common Public Attribution License 1.0](LICENSE)（CPAL-1.0）。你可以使用、修改和分发，包括商业用途。分发修改版，或通过网络向他人提供修改版时，必须公开源码，并保留 [NOTICE](NOTICE) 中要求的署名。
+OpenRemote 的原创部分采用 [Common Public Attribution License 1.0](LICENSE)（CPAL-1.0），允许个人和商业使用、修改及分发。
+
+无论是原版还是修改版，分发软件或通过网络向他人提供软件服务时，均应按许可证要求向相应用户提供受 CPAL 保护的对应源码，并保留指定署名。具体条款见 [LICENSE](LICENSE)（第 3、14、15 条及附录 B）和 [NOTICE](NOTICE)。另可参阅[再分发检查清单](docs/open-source-release.md)。
 
 第三方组件沿用各自的许可证，见 [THIRD_PARTY.md](THIRD_PARTY.md)。
