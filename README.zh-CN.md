@@ -213,7 +213,7 @@ docker compose up -d --build
 
 ## 命令行
 
-桌面应用自带 `open-remote` 命令，适合脚本和自动化：
+桌面应用自带 `open-remote` 命令。macOS 和 Windows 请先在「设置 → 通用 → 命令行工具」中启用，再打开新终端。安装 Linux 桌面包后可直接使用 `/opt/openremote/open-remote`。
 
 ```sh
 open-remote ctl devices
@@ -258,18 +258,18 @@ flowchart LR
 go run ./cmd/open-remote signal -account-dir .build/accounts
 ```
 
-在另一个终端运行客户端：
+以 macOS 为例，在另一个终端中从仓库根目录运行客户端。
 
 ```sh
 ./scripts/fetch-fonts.sh
 cd apps/openremote
 flutter pub get --enforce-lockfile
-flutter run -d macos    # 也可以是 windows、linux 或已连接的手机
+flutter run -d macos
 ```
 
-首次构建移动端前，请运行 `scripts/build-android-core.sh` 或 `scripts/build-ios-core.sh`。Linux 和 Windows 构建需要 FFmpeg，分别由 `scripts/build-linux-ffmpeg.sh` 和 `scripts/build-windows-ffmpeg.sh` 准备。构建网页版请运行 `scripts/build-web.sh`。
+**Windows x64** 的远控会话依赖独立的 Go 传输程序。在 Windows 上先从仓库根目录运行 `go build -o .build/open-remote-windows.exe ./cmd/open-remote`，再进入 `apps/openremote` 运行 `flutter run -d windows`。
 
-测试命令：在仓库根目录运行 `go test ./...`，在 `apps/openremote` 目录运行 `flutter test`。
+Windows 和 Linux 的 FFmpeg SDK、移动端核心库、网页构建和测试环境详见[分平台构建指南](docs/BUILD.zh-CN.md)。准备好字体与依赖后，在仓库根目录运行 `go test ./...`，在 `apps/openremote` 运行 `flutter test --no-pub`。
 
 ## 参与贡献
 

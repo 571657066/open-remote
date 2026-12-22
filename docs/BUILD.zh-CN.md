@@ -1,0 +1,90 @@
+# 从源码构建 OpenRemote
+
+[English](BUILD.md) · [项目首页](../README.zh-CN.md)
+
+各节命令均从仓库根目录开始。请按 [go.mod](../go.mod) 安装 Go，准备 Flutter（CI 使用 3.50.1）和目标平台的原生工具链。用 `flutter doctor` 检查环境。FFmpeg 脚本会替换工作目录中的构建产物和中间目录，请为每个平台准备专用目录，工具链和工作目录的路径都不要有空格。
+
+## 通用准备
+
+字体脚本需要 Bash，Windows 可以使用 Git Bash。编译客户端或运行组件测试前，请先准备字体和依赖。
+
+```bash
+./scripts/fetch-fonts.sh
+(cd apps/openremote && flutter pub get --enforce-lockfile)
+```
+
+## Windows x64
+
+安装 Visual Studio 并选择「使用 C++ 的桌面开发」工作负载。远控会话依赖独立的 Go 传输程序。**先编译传输程序，再运行 Flutter**，否则可能打开主界面却无法远控。
+
+以下命令在 Windows x64 的 PowerShell 中执行。若需下节介绍的 FFmpeg 硬件编码，请在同一个终端中先设置 SDK 路径。
+
+```powershell
+New-Item -ItemType Directory -Force .build | Out-Null
+go build -o .build/open-remote-windows.exe ./cmd/open-remote
+if ($LASTEXITCODE -ne 0) { throw "Go build failed" }
+Set-Location apps/openremote
+flutter run -d windows
+```
+
+[CMake](../apps/openremote/windows/CMakeLists.txt) 会把传输程序以 `open-remote.exe` 的名称放在 `OpenRemote.exe` 旁边。若要指定其他构建产物，请将 `$env:OPENREMOTE_HELPER_EXE` 设为其绝对路径。修改 Go 代码后请重新编译传输程序。
+
+### Windows 版 FFmpeg
+
+要启用 FFmpeg 硬件编码，请在 Unix 构建机上准备 LLVM-MinGW、curl、Git、CMake、Make、patch、tar、xz、shasum 和 zip。第一个参数替换为包含 `bin/` 的 LLVM-MinGW 根目录，第二个参数是专用工作目录。
+
+```sh
+./scripts/build-windows-ffmpeg.sh /opt/llvm-mingw "$PWD/.build/windows-ffmpeg"
+```
+
+将生成的 `.build/windows-ffmpeg/ffmpeg-windows.zip` 复制到 Windows 仓库的相同位置。执行上面的 Windows 构建命令前，在 PowerShell 中解压至新目录并设置 SDK 路径。
+
+```powershell
+Expand-Archive .build/windows-ffmpeg/ffmpeg-windows.zip -DestinationPath .build/ffmpeg-sdk
+$env:OPENREMOTE_FFMPEG_SDK_DIR = (Resolve-Path .build/ffmpeg-sdk).Path
+```
+
+SDK 根目录应包含 `include/`、`licenses/` 和 `bin/`，其中 `bin/` 下需有 `avcodec-62.dll` 和 `avutil-60.dll`。可用的硬件编码器还取决于显卡和驱动。
+
+## Linux x64
+
+请在 x86-64 Linux 上构建，被控端使用 X11。准备 Flutter Linux 工具链、C++20 编译器、CMake、Make、pkg-config、Python 3、dpkg、Git、curl、patch、tar 和 xz。在 Debian 或 Ubuntu 上，还需要 zlib、VA-API、DRM、GTK 3、epoxy、Opus、X11、Xext、Xdamage、Xrandr、Xtst 和 Xfixes 的开发包。NASM 和 patchelf 可选。
+
+```bash
+./scripts/build-linux-ffmpeg.sh "$PWD/.build/linux-ffmpeg"
+FFMPEG_DIR="$PWD/.build/linux-ffmpeg/out" ./scripts/package-linux-app.sh
+```
+
+第一条命令会在工作目录内生成 `out/{include,lib,licenses}` 和 `ffmpeg-linux-amd64.tar.gz`。也可以直接将 `FFMPEG_DIR` 指向预编译 SDK 的解压根目录。打包脚本会编译 Go 传输程序和 X11 被控进程，运行 CTest，并将共享库与应用一起打包到 `.build/linux-app-dist/`。只打包被控端时，使用相同环境变量运行 `scripts/package-linux-host.sh`。
+
+分发包含 FFmpeg 的安装包前，请查阅[再分发检查清单](open-source-release.md)。
+
+## macOS 和移动端
+
+在已安装 Xcode 的 Mac 上运行 `cd apps/openremote && flutter run -d macos`。Xcode 构建过程会嵌入 Go 传输程序。
+
+移动端先按目标平台在仓库根目录执行下面的一条命令。Android 需要 SDK 和 NDK，可通过 `ANDROID_NDK_HOME` 指定 NDK。iOS 需要 macOS、Xcode 和对应的模拟器运行时或真机签名。
+
+```bash
+./scripts/build-android-core.sh
+# 或者
+./scripts/build-ios-core.sh
+```
+
+随后运行 `flutter devices`，进入 `apps/openremote` 执行 `flutter run -d <设备编号>`。修改 Go 代码后请重新构建移动端核心库。
+
+## 网页与测试
+
+Docker 部署请参考[可选的网页客户端](../README.zh-CN.md#可选的网页客户端)。本地调试时，完成通用准备后运行 `./scripts/build-web.sh`，再从仓库根目录执行以下命令，打开 <http://127.0.0.1:8080/>。
+
+```sh
+go run ./cmd/open-remote signal -account-dir .build/accounts -flutter-web-dir "$PWD/.build/web"
+```
+
+以下测试无需账号、外部服务或真机。请在测试终端中关闭 HTTP 代理，避免影响本地回环连接。
+
+```bash
+unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+go test ./...
+(cd apps/openremote && flutter test --no-pub)
+```

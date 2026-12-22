@@ -213,7 +213,7 @@ Please report suspected vulnerabilities privately, as described in [SECURITY.md]
 
 ## Command line
 
-The desktop app includes the `open-remote` command, useful for scripts and automation:
+The desktop app includes the `open-remote` command. On macOS and Windows, enable it in **Settings → General → Command-line tool**, then open a new terminal. On Linux, use `/opt/openremote/open-remote` for the installed desktop package.
 
 ```sh
 open-remote ctl devices
@@ -258,18 +258,18 @@ Start a local server at `http://127.0.0.1:8080`:
 go run ./cmd/open-remote signal -account-dir .build/accounts
 ```
 
-In another terminal, run the client:
+For the macOS client, open another terminal at the repository root.
 
 ```sh
 ./scripts/fetch-fonts.sh
 cd apps/openremote
 flutter pub get --enforce-lockfile
-flutter run -d macos    # or windows, linux, or a connected phone
+flutter run -d macos
 ```
 
-Before the first mobile build, run `scripts/build-android-core.sh` or `scripts/build-ios-core.sh`. Linux and Windows builds use FFmpeg, prepared by `scripts/build-linux-ffmpeg.sh` and `scripts/build-windows-ffmpeg.sh`. To build the web client, run `scripts/build-web.sh`.
+**Windows x64** requires a separate Go helper for remote sessions. Run `go build -o .build/open-remote-windows.exe ./cmd/open-remote` from the repository root on Windows before `flutter run -d windows` in `apps/openremote`.
 
-Run the tests with `go test ./...` from the repository root and `flutter test` from `apps/openremote`.
+See the [platform build guide](docs/BUILD.md) for Windows and Linux FFmpeg SDKs, mobile core libraries, web builds and test setup. After fetching fonts and dependencies, run `go test ./...` from the root and `flutter test --no-pub` from `apps/openremote`.
 
 ## Contributing
 
