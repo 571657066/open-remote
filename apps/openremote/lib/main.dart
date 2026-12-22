@@ -27,7 +27,6 @@ import 'package:openremote_native/openremote_native.dart';
 import 'package:openremote_ui/openremote_ui.dart';
 import 'logging/app_logger.dart';
 
-import 'attribution.dart';
 import 'appearance_preferences.dart';
 import 'chrome.dart';
 import 'ctl/ctl_server.dart';
@@ -422,7 +421,7 @@ class _OpenRemoteAppState extends State<OpenRemoteApp> {
             ),
           );
         },
-        home: const AttributionFrame(child: AppShell()),
+        home: const AppShell(),
       ),
     );
   }

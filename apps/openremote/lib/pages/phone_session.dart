@@ -32,7 +32,6 @@ import 'package:openremote_native/openremote_native.dart';
 import 'package:openremote_ui/openremote_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../attribution.dart';
 import '../awdl_notice.dart';
 import '../keyboard.dart';
 import '../logging/environment.dart' show denied;
@@ -1196,7 +1195,6 @@ class _PhoneSessionPageState extends State<PhoneSessionPage>
 
   @override
   Widget build(BuildContext context) {
-    final session = _buildSession(context);
     return PopScope(
       canPop: !_sidePanel && _vkEditor == null && !_vkLibraryOpen,
       onPopInvokedWithResult: (didPop, _) {
@@ -1215,7 +1213,7 @@ class _PhoneSessionPageState extends State<PhoneSessionPage>
           _backFromPanel();
         }
       },
-      child: _live ? AttributionFrame(child: session) : session,
+      child: _buildSession(context),
     );
   }
 

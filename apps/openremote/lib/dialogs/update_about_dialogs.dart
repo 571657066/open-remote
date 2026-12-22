@@ -671,7 +671,7 @@ Future<void> showAboutOUDialog(BuildContext context) async {
         _aboutRoute = ModalRoute.of(ctx);
         final s = S.of(ctx);
         return ORDialog(
-          width: 340,
+          width: 380,
           closeTooltip: s.back,
           child: AboutContent(
             initialVersion: build?.version,
@@ -772,6 +772,18 @@ class AboutContent extends StatelessWidget {
         );
       },
     );
+    final c = context.or.colors;
+    final note = t.caption.copyWith(
+      color: c.textSecondary,
+      fontWeight: FontWeight.w400,
+      fontSize: 12,
+      height: 1.5,
+    );
+    final ffmpeg = !kIsWeb &&
+        const {TargetPlatform.windows, TargetPlatform.linux}.contains(
+          Theme.of(context).platform,
+        );
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -814,13 +826,24 @@ class AboutContent extends StatelessWidget {
                 icon: AppIcons.publicNetwork,
                 plainIcon: true,
                 title: s.website,
+                trailing: Icon(AppIcons.openInNew, size: 16, color: c.textSecondary),
                 onTap: () => openProject(false),
               ),
               ORListRow(
                 icon: AppIcons.code,
                 plainIcon: true,
                 title: 'GitHub',
+                subtitle: sourceUrl,
+                trailing: Icon(AppIcons.openInNew, size: 16, color: c.textSecondary),
                 onTap: () => openProject(true),
+              ),
+              ORListRow(
+                icon: Icons.article_outlined,
+                plainIcon: true,
+                title: s.licenses,
+                showChevron: true,
+                trailing: Text('CPAL-1.0', style: note),
+                onTap: () => showOpenRemoteLicenses(context),
               ),
             ],
           ),
@@ -830,7 +853,7 @@ class AboutContent extends StatelessWidget {
           Text(s.appName, style: t.title),
           const SizedBox(height: ORSpace.xs),
           versionInfo,
-          const SizedBox(height: ORSpace.lg),
+          const SizedBox(height: ORSpace.md),
           Wrap(
             alignment: WrapAlignment.center,
             spacing: ORSpace.xs,
@@ -842,28 +865,41 @@ class AboutContent extends StatelessWidget {
                   size: ORButtonSize.small,
                   onPressed: () => openProject(label == 'GitHub'),
                 ),
+              ORButton(
+                label: s.licenses,
+                variant: ORButtonVariant.ghost,
+                size: ORButtonSize.small,
+                onPressed: () => showOpenRemoteLicenses(context),
+              ),
             ],
           ),
+          const SizedBox(height: ORSpace.md),
+          const ORDivider(),
         ],
-        const SizedBox(height: ORSpace.sm),
-        Text(
-          '$attributionPhrase · CPAL-1.0',
-          textAlign: TextAlign.center,
-          style: t.label,
+        const SizedBox(height: ORSpace.lg),
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: ORSpace.sm,
+          children: [
+            Text(
+              attributionPhrase,
+              style: note.copyWith(
+                fontWeight: FontWeight.w500,
+                color: c.textPrimary,
+              ),
+            ),
+            if (!phone) Text('·  CPAL-1.0', style: note),
+          ],
         ),
-        const SizedBox(height: ORSpace.xs),
-        Text(attributionCopyright, style: t.label),
-        Text(s.fontNotice, style: t.label, textAlign: TextAlign.center),
-        if (!kIsWeb &&
-            const {TargetPlatform.windows, TargetPlatform.linux}.contains(
-              Theme.of(context).platform,
-            ))
-          Text('FFmpeg · LGPL-2.1-or-later', style: t.label),
-        ORButton(
-          label: s.licenses,
-          variant: ORButtonVariant.ghost,
-          onPressed: () => showOpenRemoteLicenses(context),
-        ),
+        if (!phone) SelectableText(sourceUrl, style: note, textAlign: TextAlign.center),
+        Text(attributionCopyright, style: note, textAlign: TextAlign.center),
+        if (ffmpeg)
+          Text(
+            'FFmpeg © the FFmpeg developers · LGPL-2.1-or-later',
+            style: note,
+            textAlign: TextAlign.center,
+          ),
       ],
     );
   }

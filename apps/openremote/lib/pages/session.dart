@@ -24,7 +24,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:openremote_native/openremote_native.dart';
 import 'package:openremote_ui/openremote_ui.dart';
 
-import '../attribution.dart';
 import '../keyboard.dart';
 import '../strings.dart';
 import 'keyboard_settings.dart';
@@ -661,14 +660,13 @@ class _SessionPreviewPageState extends State<SessionPreviewPage>
   @override
   Widget build(BuildContext context) {
     final host = _toolbarHost;
-    final content = ListenableBuilder(
+    final session = ListenableBuilder(
       listenable: Listenable.merge([
         _coordinator,
         OpenRemoteNative.fullScreen,
       ]),
       builder: (context, _) => _buildSession(context),
     );
-    final session = widget.remote == null ? content : AttributionFrame(child: content);
     if (usesSessionViews && _coordinator.multiScreen.desktop) {
       return SessionViews(coordinator: _coordinator, child: session);
     }
