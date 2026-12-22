@@ -258,10 +258,18 @@ final class MainThreadWatchdog: @unchecked Sendable {
     #endif
     var n = 1
     while n < pcs.count && fp != 0 && fp % 8 == 0 {
+      #if os(iOS)
+      // The public iOS SDK exposes vm_read_overwrite for this 64-bit task.
+      var size: vm_size_t = 0
+      let result = withUnsafeMutablePointer(to: &pair) {
+        vm_read_overwrite(task, vm_address_t(fp), 16, vm_address_t(UInt(bitPattern: $0)), &size)
+      }
+      #else
       var size: mach_vm_size_t = 0
       let result = withUnsafeMutablePointer(to:&pair) {
         mach_vm_read_overwrite(task,fp,16,mach_vm_address_t(UInt(bitPattern:$0)),&size)
       }
+      #endif
       guard result == KERN_SUCCESS && size == 16 else { break }
       pcs[n] = pair.1 & 0x0000ffffffffffff
       n += 1
