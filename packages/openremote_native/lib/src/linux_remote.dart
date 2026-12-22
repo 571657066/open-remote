@@ -22,12 +22,16 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:openremote_native/diagnostic_io.dart';
 
-MethodChannel remoteChannel() => Platform.isLinux
-    ? _LinuxChannel()
-    : const MethodChannel('openremote_native/remote');
+// Only Linux desktop sessions use the process-backed transport. A mobile
+// widget test running on Linux must still go through its mock platform channel.
+MethodChannel remoteChannel() =>
+    Platform.isLinux && defaultTargetPlatform == TargetPlatform.linux
+        ? _LinuxChannel()
+        : const MethodChannel('openremote_native/remote');
 
 typedef _Map = Map<String, dynamic>;
 const _windows = MethodChannel('openremote_native/detached');
