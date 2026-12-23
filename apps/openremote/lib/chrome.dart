@@ -295,7 +295,11 @@ class _WirelessDisplayState extends State<_WirelessDisplay> {
     if (_refreshing || state.client.session == null) return;
     setState(() => _refreshing = true);
     try {
-      await state.refreshDevices();
+      // Refresh immediately but keep the feedback visible even on a cache hit.
+      await Future.wait([
+        state.refreshDevices(),
+        Future<void>.delayed(ORMotion.refreshFeedback),
+      ]);
     } finally {
       if (mounted) setState(() => _refreshing = false);
     }
@@ -546,29 +550,15 @@ class _WirelessDisplayState extends State<_WirelessDisplay> {
                 child: Row(
                   children: [
                     Expanded(child: Text(s.connectable, style: t.bodyStrong)),
-                    if (_refreshing)
-                      SizedBox.square(
-                        dimension: 26,
-                        child: Center(
-                          child: SizedBox.square(
-                            dimension: 16,
-                            child: ORLoading(
-                              semanticsLabel: s.refresh,
-                              strokeWidth: 1.6,
-                              color: c.textTertiary,
-                            ),
-                          ),
-                        ),
-                      )
-                    else
-                      ORIconButton(
-                        size: 26,
-                        icon: AppIcons.refresh,
-                        tooltip: s.refresh,
-                        onPressed: state.client.session != null
-                            ? () => unawaited(_refreshDevices(state))
-                            : null,
-                      ),
+                    ORIconButton(
+                      size: 26,
+                      icon: AppIcons.refresh,
+                      loading: _refreshing,
+                      tooltip: _refreshing ? s.refreshingDirectory : s.refresh,
+                      onPressed: state.client.session != null
+                          ? () => unawaited(_refreshDevices(state))
+                          : null,
+                    ),
                   ],
                 ),
               ),
@@ -583,7 +573,7 @@ class _WirelessDisplayState extends State<_WirelessDisplay> {
                   detail: status,
                   canShowSettings: true,
                 ),
-              if (available.isEmpty && idle && !_refreshing)
+              if (available.isEmpty && idle)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
                     ORSpace.lg,
@@ -591,7 +581,10 @@ class _WirelessDisplayState extends State<_WirelessDisplay> {
                     ORSpace.lg,
                     ORSpace.md,
                   ),
-                  child: Text(s.secondDisplayEmpty, style: t.label),
+                  child: Text(
+                    _refreshing ? s.loadingDevices : s.secondDisplayEmpty,
+                    style: t.label,
+                  ),
                 ),
               for (final device in available)
                 deviceRow(

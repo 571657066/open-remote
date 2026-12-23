@@ -296,6 +296,7 @@ class _LanList extends StatelessWidget {
   Widget build(BuildContext context) {
     final g = AppScope.of(context);
     final s = S.of(context), lan = g.lan, peers = g.nearby;
+    final searching = lan.searching;
     final failed = lan.failed || lan.discoverFailed || lan.identityUnavailable;
     final info = lan.identityUnavailable
         ? s.lanKeyUnavailable
@@ -303,6 +304,8 @@ class _LanList extends StatelessWidget {
         ? s.lanFailure
         : lan.discoverFailed
         ? s.lanDiscoveryFailure
+        : searching
+        ? s.lanChoose
         : lan.ready
         ? s.lanEmpty
         : s.lanSearching;
@@ -398,7 +401,8 @@ class _LanList extends StatelessWidget {
               ),
             ),
             ORButton(
-              label: s.lanSearchAgain,
+              label: searching ? s.lanSearchProgress : s.lanSearchAgain,
+              loading: searching,
               icon: ORIcons.refresh,
               variant: ORButtonVariant.ghost,
               size: ORButtonSize.small,

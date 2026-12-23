@@ -9,6 +9,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../foundation/tokens.dart';
 import 'loading.dart';
 
 /// Wrap a vertical scrollable below the fixed header. The list owns the drag,
@@ -119,7 +120,7 @@ class _ORPullToRefreshState extends State<ORPullToRefresh>
       // visible hold after the list reaches its resting position.
       await Future.wait([
         Future<void>.sync(widget.onRefresh),
-        Future<void>.delayed(const Duration(milliseconds: 420)),
+        Future<void>.delayed(ORMotion.refreshFeedback),
       ]);
     } finally {
       if (mounted) {

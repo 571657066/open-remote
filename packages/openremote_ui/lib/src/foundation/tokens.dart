@@ -44,6 +44,7 @@ abstract final class ORMotion {
   static const Duration fast = Duration(milliseconds: 120);
   static const Duration normal = Duration(milliseconds: 200);
   static const Duration slow = Duration(milliseconds: 320);
+  static const Duration refreshFeedback = Duration(milliseconds: 420);
   static const Curve standard = Curves.easeOutCubic;
 }
 

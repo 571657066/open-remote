@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../foundation/icons.dart';
 import '../foundation/theme.dart';
 import '../foundation/tokens.dart';
+import 'loading.dart';
 import 'pressable.dart';
 
 enum ORButtonVariant { primary, secondary, ghost, danger, dangerPrimary }
@@ -24,6 +25,7 @@ class ORButton extends StatelessWidget {
     this.variant = ORButtonVariant.primary,
     this.size = ORButtonSize.medium,
     this.expand = false,
+    this.loading = false,
   });
 
   final String label;
@@ -32,6 +34,9 @@ class ORButton extends StatelessWidget {
   final ORButtonVariant variant;
   final ORButtonSize size;
   final bool expand;
+
+  /// Shows the loading indicator in the icon slot and ignores activation.
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
@@ -51,7 +56,7 @@ class ORButton extends StatelessWidget {
       ORButtonVariant.danger => (c.danger.withValues(alpha: 0.1), c.danger, null),
     };
     return ORPressable(
-      onTap: onPressed,
+      onTap: loading ? null : onPressed,
       semanticLabel: label,
       builder: (context, s) {
         final hoverColor = variant == ORButtonVariant.primary
@@ -69,7 +74,7 @@ class ORButton extends StatelessWidget {
                     : 0.0;
         return AnimatedOpacity(
           duration: ORMotion.fast,
-          opacity: s.enabled ? 1 : OROpacity.disabled,
+          opacity: s.enabled || loading ? 1 : OROpacity.disabled,
           child: TweenAnimationBuilder<double>(
             tween: Tween(end: target),
             duration: ORMotion.fast,
@@ -99,8 +104,11 @@ class ORButton extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  if (icon != null) ...[
-                    Icon(icon, size: fontSize + 3, color: fg),
+                  if (loading || icon != null) ...[
+                    if (loading)
+                      ORLoading(size: fontSize + 3, strokeWidth: 1.6, color: fg)
+                    else
+                      Icon(icon, size: fontSize + 3, color: fg),
                     const SizedBox(width: ORSpace.xs + 2),
                   ],
                   Text(
@@ -132,10 +140,12 @@ class ORIconButton extends StatelessWidget {
     this.filled = false,
     this.color,
     this.iconSize,
+    this.loading = false,
   });
 
   final IconData icon;
   final String tooltip;
+  final bool loading;
   final VoidCallback? onPressed;
   final double size;
 
@@ -154,12 +164,12 @@ class ORIconButton extends StatelessWidget {
     return ORTooltip(
       message: tooltip,
       child: ORPressable(
-        onTap: onPressed,
+        onTap: loading ? null : onPressed,
         semanticLabel: tooltip,
         selected: selected,
         builder: (context, s) => AnimatedOpacity(
           duration: ORMotion.fast,
-          opacity: s.enabled ? 1 : OROpacity.disabled,
+          opacity: s.enabled || loading ? 1 : OROpacity.disabled,
           child: TweenAnimationBuilder<double>(
             tween: Tween(end: selected ? 2.0 : s.pressed ? 1.0 : s.hovered ? 0.5 : 0.0),
             duration: ORMotion.fast,
@@ -182,13 +192,21 @@ class ORIconButton extends StatelessWidget {
                 child: child,
               );
             },
-            child: Icon(
-              icon,
-              size: iconSize ?? size * 0.56,
-              fill: filled ? AppIcons.activeFill : AppIcons.defaultFill,
-              weight: AppIcons.defaultWeight,
-              color: color ?? (selected ? c.accent : c.textSecondary),
-            ),
+            child: loading
+                ? Center(
+                    child: ORLoading(
+                      size: iconSize ?? size * 0.56,
+                      strokeWidth: 1.6,
+                      color: color ?? c.accent,
+                    ),
+                  )
+                : Icon(
+                    icon,
+                    size: iconSize ?? size * 0.56,
+                    fill: filled ? AppIcons.activeFill : AppIcons.defaultFill,
+                    weight: AppIcons.defaultWeight,
+                    color: color ?? (selected ? c.accent : c.textSecondary),
+                  ),
           ),
         ),
       ),

@@ -146,12 +146,15 @@ class LanDirectory with WidgetsBindingObserver {
   int port = 0;
   nsd.Discovery? _search;
   nsd.Registration? _ad;
-  Timer? _poll, _retry;
+  Timer? _poll, _retry, _searchFeedback;
   StreamSubscription<bool>? _path;
   late SharedPreferences _prefs;
   late LocalDevice _device;
   bool get ready => origin.isNotEmpty;
   bool get active => _bridge != null;
+  bool get searching =>
+      _searchFeedback?.isActive == true ||
+      (!ready && !failed && (_starting || active));
   String? access(String id) =>
       ready && paired[id]?.online == true ? paired[id]?.token : null;
 
@@ -213,6 +216,10 @@ class LanDirectory with WidgetsBindingObserver {
     _starting = true;
     try {
       identityUnavailable = false;
+      if (failed) {
+        failed = discoverFailed = false;
+        changed();
+      }
       // Linux keeps its per-installation key inside the native helper.
       final seed = Platform.isLinux
           ? ''
@@ -583,6 +590,7 @@ class LanDirectory with WidgetsBindingObserver {
 
   Future<void> _stopDiscovery() async {
     _epoch++;
+    _searchFeedback?.cancel();
     final prev = _search, ad = _ad;
     _search = null;
     _ad = null;
@@ -593,10 +601,14 @@ class LanDirectory with WidgetsBindingObserver {
   Future<void> _discover() async {
     final stop = _stopDiscovery();
     final epoch = _epoch;
-    await stop;
-    bool current() => !_closed && ready && _epoch == epoch;
-    if (!current() || !_foreground) return;
+    bool current() => !_closed && _foreground && ready && _epoch == epoch;
+    if (!current()) return stop;
     discoverFailed = false;
+    // Allow a retry if the platform never acknowledges a discovery request.
+    _searchFeedback = Timer(const Duration(seconds: 9), changed);
+    changed();
+    await stop;
+    if (!current()) return;
     _probe();
     if (port > 0) {
       try {
@@ -623,6 +635,7 @@ class LanDirectory with WidgetsBindingObserver {
           _ad = reg;
         }
       } catch (_) {
+        if (!current()) return;
         discoverFailed = true;
       }
     }
@@ -640,12 +653,23 @@ class LanDirectory with WidgetsBindingObserver {
       d.addListener(_probe);
       _probe();
     } catch (_) {
+      if (!current()) return;
       discoverFailed = true;
     }
-    if (current()) changed();
+    if (!current()) return;
+    // Discovery keeps listening. Only show progress for the initial replies,
+    // never for background probes or subsequent service updates.
+    if (searching) {
+      _searchFeedback?.cancel();
+      if (!discoverFailed) {
+        _searchFeedback = Timer(const Duration(seconds: 1), changed);
+      }
+    }
+    changed();
   }
 
   void refresh() {
+    if (_closed || !_foreground || searching) return;
     if (active) {
       unawaited(_discover());
     } else {
