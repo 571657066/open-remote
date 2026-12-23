@@ -77,9 +77,10 @@ void main() {
         expect(find.textContaining('HarmonyOS Sans'), findsNothing);
         expect(find.text(phone ? 'GPLv3' : '·  GPLv3'), findsOneWidget);
         expect(find.textContaining('GPL-3.0-only'), findsNothing);
+        expect(find.text('GitHub'), findsOneWidget);
+        expect(find.textContaining(sourceUrl), findsNothing);
         if (phone) {
           expect(find.text(attributionCopyright), findsOneWidget);
-          expect(find.text(sourceUrl), findsOneWidget);
         } else {
           expect(
             find.widgetWithText(ORButton, 'Licenses and credits'),
@@ -95,6 +96,7 @@ void main() {
         final header = tester.widget<LicensePage>(page).applicationLegalese;
         expect(header, contains('\nGPLv3\n'));
         expect(header, isNot(contains('GPL-3.0-only')));
+        expect(header, contains(sourceUrl));
         expect(header, contains('Uses HarmonyOS Sans fonts'));
         final bar = find.descendant(of: page, matching: find.byType(AppBar));
         expect(tester.getSize(bar).height, phone ? ORHeaderSize.compact : 56);

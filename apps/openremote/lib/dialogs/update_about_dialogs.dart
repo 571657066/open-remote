@@ -819,7 +819,6 @@ class AboutContent extends StatelessWidget {
                 icon: AppIcons.code,
                 plainIcon: true,
                 title: 'GitHub',
-                subtitle: sourceUrl,
                 trailing: Icon(AppIcons.openInNew, size: 16, color: c.textSecondary),
                 onTap: () => openProject(true),
               ),
@@ -878,7 +877,6 @@ class AboutContent extends StatelessWidget {
             if (!phone) Text('·  $licenseDisplayName', style: note),
           ],
         ),
-        if (!phone) SelectableText(sourceUrl, style: note, textAlign: TextAlign.center),
         Text(attributionCopyright, style: note, textAlign: TextAlign.center),
         if (ffmpeg)
           Text(
