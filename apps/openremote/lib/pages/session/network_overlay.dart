@@ -18,7 +18,7 @@ const sessionNetworkPreviewStats = RemoteStats(
   route: 'direct',
   protocol: 'udp',
   remoteType: 'host',
-  address: '192.168.0.169',
+  address: '192.168.1.42',
   fps: 60,
   kbps: 8200,
   rtt: 6,
@@ -188,7 +188,7 @@ void showSessionNetworkPopover(
             (s.encoder, 'H.264 High · AMD (GPU)'),
             (s.capture, 'WGC'),
             (s.decoder, 'D3D11 (GPU)'),
-            ('IP', '192.168.0.169'),
+            ('IP', '192.168.1.42'),
           ],
         );
       }
