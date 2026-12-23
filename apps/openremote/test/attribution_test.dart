@@ -40,110 +40,81 @@ void main() {
     },
   );
 
-  testWidgets('Mobile About keeps the font notice on the license page', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ORTheme.build(brightness: Brightness.light),
-        home: const AboutPage(),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text(attributionPhrase), findsOneWidget);
-    expect(find.text(attributionCopyright), findsOneWidget);
-    expect(find.text(sourceUrl), findsOneWidget);
-    expect(find.text('GPL-3.0-only'), findsOneWidget);
-    expect(find.textContaining('HarmonyOS Sans'), findsNothing);
-    await tester.ensureVisible(find.text('Licenses and credits'));
-    await tester.tap(find.text('Licenses and credits'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(find.byType(ORTopBar), findsOneWidget);
-    expect(find.byType(LicensePage), findsNothing);
-    expect(find.text('Licenses and credits'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('Desktop About keeps the license button without a font footer', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ORTheme.build(brightness: Brightness.light),
-        home: const Scaffold(body: AboutContent()),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.textContaining('HarmonyOS Sans'), findsNothing);
-    expect(find.text(attributionPhrase), findsOneWidget);
-    expect(
-      find.widgetWithText(ORButton, 'Licenses and credits'),
-      findsOneWidget,
-    );
-    await tester.tap(find.text('Licenses and credits'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(find.byType(ORDialog), findsOneWidget);
-    expect(find.byType(LicensePage), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
   for (final platform in [
     TargetPlatform.android,
     TargetPlatform.iOS,
     TargetPlatform.macOS,
     TargetPlatform.windows,
   ]) {
-    testWidgets('License search and navigation on $platform', (tester) async {
-      debugDefaultTargetPlatformOverride = platform;
-      final desktop =
-          platform == TargetPlatform.macOS ||
-          platform == TargetPlatform.windows;
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = desktop
-          ? const Size(844, 574)
-          : const Size(360, 760);
-      addTearDown(() {
-        debugDefaultTargetPlatformOverride = null;
-        tester.view.reset();
-      });
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ORTheme.build(
-            brightness: desktop ? Brightness.dark : Brightness.light,
-          ),
-          home: Scaffold(
-            body: LicenseBrowser(
-              desktop: desktop,
-              catalog: const {
-                'Example': ['First notice', 'Second notice'],
-                'OpenRemote': ['Project license'],
-              },
+    testWidgets(
+      'About opens the original license list with the correct header on $platform',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        final phone =
+            platform == TargetPlatform.android ||
+            platform == TargetPlatform.iOS;
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = phone
+            ? const Size(390, 844)
+            : const Size(844, 574);
+        addTearDown(() {
+          debugDefaultTargetPlatformOverride = null;
+          tester.view.reset();
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ORTheme.build(
+              brightness: phone ? Brightness.light : Brightness.dark,
             ),
+            home: phone
+                ? const AboutPage()
+                : const Scaffold(body: AboutContent()),
           ),
-        ),
-      );
-      expect(find.text('Uses HarmonyOS Sans fonts'), findsOneWidget);
-      if (desktop) expect(find.text('Project license'), findsOneWidget);
-      await tester.enterText(find.byType(ORTextField), 'missing');
-      await tester.pumpAndSettle();
-      expect(find.text('No matching components'), findsOneWidget);
-      await tester.enterText(find.byType(ORTextField), 'exAMp');
-      await tester.pumpAndSettle();
-      if (!desktop) {
-        await tester.tap(find.text('Example'));
+        );
         await tester.pumpAndSettle();
-        expect(find.byType(ORTopBar), findsOneWidget);
-      }
-      expect(find.text('First notice'), findsOneWidget);
-      expect(find.text('Second notice'), findsOneWidget);
-      if (!desktop) {
-        await tester.binding.handlePopRoute();
-        await tester.pumpAndSettle();
-        expect(find.text('exAMp'), findsOneWidget);
-      }
-      expect(tester.takeException(), isNull);
-    });
+        expect(find.text(attributionPhrase), findsOneWidget);
+        expect(find.textContaining('HarmonyOS Sans'), findsNothing);
+        if (phone) {
+          expect(find.text(attributionCopyright), findsOneWidget);
+          expect(find.text(sourceUrl), findsOneWidget);
+          expect(find.text('GPL-3.0-only'), findsOneWidget);
+        } else {
+          expect(
+            find.widgetWithText(ORButton, 'Licenses and credits'),
+            findsOneWidget,
+          );
+        }
+        await tester.ensureVisible(find.text('Licenses and credits'));
+        await tester.tap(find.text('Licenses and credits'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 550));
+        final page = find.byType(LicensePage);
+        expect(page, findsOneWidget);
+        expect(
+          tester.widget<LicensePage>(page).applicationLegalese,
+          contains('Uses HarmonyOS Sans fonts'),
+        );
+        final bar = find.descendant(of: page, matching: find.byType(AppBar));
+        expect(tester.getSize(bar).height, phone ? ORHeaderSize.compact : 56);
+        expect(Theme.of(tester.element(bar)).appBarTheme.centerTitle, isTrue);
+        if (phone) {
+          expect(find.byType(ORDialog), findsNothing);
+          await tester.tap(find.byType(BackButton));
+        } else {
+          expect(
+            find.ancestor(of: page, matching: find.byType(ORDialog)),
+            findsOneWidget,
+          );
+          expect(find.byType(BackButton), findsNothing);
+          expect(tester.getTopLeft(bar).dy, greaterThan(40));
+          await tester.tap(find.byTooltip('Close'));
+        }
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 550));
+        expect(page, findsNothing);
+        expect(find.byType(AboutContent), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 }
