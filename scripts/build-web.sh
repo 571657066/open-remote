@@ -14,3 +14,21 @@ flutter="${FLUTTER:-flutter}"
 cd apps/openremote
 "$flutter" build web --release --csp --no-web-resources-cdn \
   --dart-define=OPENREMOTE_SAME_ORIGIN=true --base-href / --output "$output"
+
+# The icon tree shaker keeps fonts whole when no icon uses them. The app draws
+# rounded symbols only. The CanvasKit symbol files are for debugging.
+python3 - "$output" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1]); assets = root / 'assets'
+unused = {'MaterialSymbolsOutlined.ttf', 'MaterialSymbolsSharp.ttf'}
+manifest = assets / 'FontManifest.json'
+fonts = json.loads(manifest.read_text())
+kept = [f for f in fonts if not all(pathlib.PurePosixPath(x['asset']).name in unused for x in f['fonts'])]
+assert any('MaterialSymbolsRounded' in f['family'] for f in kept)
+manifest.write_text(json.dumps(kept))
+for path in assets.rglob('MaterialSymbols*.ttf'):
+    if path.name in unused:
+        path.unlink()
+for path in root.rglob('*.js.symbols'):
+    path.unlink()
+PY
