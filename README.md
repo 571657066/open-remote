@@ -273,7 +273,7 @@ flutter run -d macos
 
 **Windows x64** requires a separate Go helper for remote sessions. Run `go build -o .build/open-remote-windows.exe ./cmd/open-remote` from the repository root on Windows before `flutter run -d windows` in `apps/openremote`.
 
-See the [platform build guide](docs/BUILD.md) for Windows and Linux FFmpeg SDKs, mobile core libraries, web builds and test setup. After fetching fonts and dependencies, run `go test ./...` from the root and `flutter test --no-pub` from `apps/openremote`.
+See the [platform build guide](docs/BUILD.md) for Windows and Linux FFmpeg SDKs, mobile core libraries, web builds and test setup. After fetching fonts and dependencies, run `go test ./...` and `./scripts/test-packages.sh` from the root, then `flutter test --no-pub` from `apps/openremote`.
 
 ## Contributing
 
