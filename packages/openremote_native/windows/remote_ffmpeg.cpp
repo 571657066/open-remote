@@ -7,11 +7,12 @@
 
 #include <cstdlib>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #ifdef OPENREMOTE_FFMPEG_SDK
 #include "amf_session.h"
-#include "h264_experiment.h"
+#include "h264.h"
 
 #include <core/Debug.h>
 #include <core/Trace.h>
@@ -310,7 +311,7 @@ struct FfmpegEncoder::Impl {
     auto& e = factory.encoder;
     const auto& p = AmfProperties(hevc);
     return e && rate.Set(e, p, bitrate) &&
-           (hevc ? CheckAmfPreset(e, p) : CheckH264Amf(e, frame_rate, bitrate, true));
+           (hevc ? CheckAmfPreset(e, p) : CheckH264Amf(e, frame_rate, bitrate));
   }
 
   void StageBitrate(int bitrate) {
@@ -324,9 +325,7 @@ struct FfmpegEncoder::Impl {
   // Sync fails that picture and NVENC stays at the old rate.
   bool SetBitrate(int bitrate) {
     if (amd()) {
-      const bool ok = rate.Set(factory.encoder, AmfProperties(hevc), bitrate);
-      if (!hevc) LogH264AmfRate(factory.encoder, true, bitrate, ok);
-      return ok;
+      return rate.Set(factory.encoder, AmfProperties(hevc), bitrate);
     }
     StageBitrate(bitrate);
     return true;

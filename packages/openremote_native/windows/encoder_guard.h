@@ -86,133 +86,22 @@ inline bool IsFfmpegBackend(EncoderBackend backend) {
          backend == EncoderBackend::FfmpegQsv;
 }
 
-struct EncoderExperimentFlags {
-  // Default OFF until verified on real NVIDIA / Intel hardware.
-  bool enable_nvenc_direct = false;
-  bool enable_intel_qsv = false;
-  bool prefer_ffmpeg = false;
-  // Kill switch for AMD direct H.264 AMF (default ON).
-  bool disable_amd_amf_h264 = false;
-  // Legacy OPENREMOTE_H264_ENCODER override ("mft", "amf", "ffmpeg").
-  std::string legacy_h264_override;
-};
-
-inline EncoderExperimentFlags ParseEncoderFlags(std::string_view exp_env, std::string_view legacy_h264_env = {}) {
-  EncoderExperimentFlags flags;
-  constexpr std::string_view separators = ", \t\r\n";
-  while (!exp_env.empty()) {
-    const auto start = exp_env.find_first_not_of(separators);
-    if (start == std::string_view::npos) break;
-    exp_env.remove_prefix(start);
-    const auto end = exp_env.find_first_of(separators);
-    const auto token = exp_env.substr(0, end);
-    if (token == "nvenc" || token == "nvenc-sdk") {
-      flags.enable_nvenc_direct = true;
-    } else if (token == "qsv" || token == "intel-qsv" || token == "ffmpeg-qsv") {
-      flags.enable_intel_qsv = true;
-    } else if (token == "vendor-encoders") {
-      flags.enable_nvenc_direct = true;
-      flags.enable_intel_qsv = true;
-    } else if (token == "ffmpeg") {
-      flags.prefer_ffmpeg = true;
-    } else if (token == "no-amf-h264") {
-      flags.disable_amd_amf_h264 = true;
-    }
-    if (end == std::string_view::npos) break;
-    exp_env.remove_prefix(end + 1);
-  }
-  if (legacy_h264_env == "mft" || legacy_h264_env == "amf" || legacy_h264_env == "ffmpeg") {
-    flags.legacy_h264_override = std::string(legacy_h264_env);
-  }
-  return flags;
-}
-
-inline EncoderBackend FfmpegBackendForVendor(GpuVendor vendor) {
-  switch (vendor) {
-    case GpuVendor::Amd: return EncoderBackend::FfmpegAmf;
-    case GpuVendor::Nvidia: return EncoderBackend::FfmpegNvenc;
-    case GpuVendor::Intel: return EncoderBackend::FfmpegQsv;
-    case GpuVendor::Unknown: return EncoderBackend::Unknown;
-  }
-  return EncoderBackend::Unknown;
-}
-
-// Plans the ordered fallback chain for a given adapter, codec, and feature flags:
-//   Vendor SDK -> FFmpeg -> System MFT -> Software (H.264 only).
-// - AMD H.264 & H.265 default ON for direct AMF.
+// Prefer the AMD SDK and FFmpeg on D3D, then fall back to system encoders.
 inline std::vector<EncoderBackend> PlanEncoderBackends(GpuVendor vendor, bool hevc, bool av1, uint8_t color,
-                                                       bool hardware, bool has_d3d_device,
-                                                       const EncoderExperimentFlags& flags) {
-  std::vector<EncoderBackend> chain;
-  auto push = [&chain](EncoderBackend backend) {
-    if (backend == EncoderBackend::Unknown) return;
-    if (std::find(chain.begin(), chain.end(), backend) == chain.end()) {
-      chain.push_back(backend);
-    }
-  };
-
+                                                       bool hardware, bool has_d3d_device) {
   if (!hardware) {
-    if (!hevc && !av1) push(EncoderBackend::Software);
-    return chain;
+    if (!hevc && !av1) return {EncoderBackend::Software};
+    return {};
   }
-  if (av1 || color != 0) {
-    push(EncoderBackend::Mft);
-    return chain;
-  }
+  if (av1 || color != 0) return {EncoderBackend::Mft};
 
-  if (has_d3d_device) {
-    if (!hevc && !flags.legacy_h264_override.empty()) {
-      if (flags.legacy_h264_override == "mft") {
-        // Explicit MFT override: skip direct backends.
-      } else if (flags.legacy_h264_override == "amf") {
-        if (vendor == GpuVendor::Amd) {
-          push(EncoderBackend::Amf);
-          push(EncoderBackend::FfmpegAmf);
-        }
-      } else if (flags.legacy_h264_override == "ffmpeg") {
-        push(FfmpegBackendForVendor(vendor));
-        if (vendor == GpuVendor::Amd) push(EncoderBackend::Amf);
-        if (vendor == GpuVendor::Nvidia && flags.enable_nvenc_direct) push(EncoderBackend::NvencSdk);
-      }
-    } else {
-      switch (vendor) {
-        case GpuVendor::Amd:
-          if (hevc || !flags.disable_amd_amf_h264) {
-            if (flags.prefer_ffmpeg) {
-              push(EncoderBackend::FfmpegAmf);
-              push(EncoderBackend::Amf);
-            } else {
-              push(EncoderBackend::Amf);
-              push(EncoderBackend::FfmpegAmf);
-            }
-          }
-          break;
-        case GpuVendor::Nvidia:
-          if (flags.enable_nvenc_direct) {
-            if (flags.prefer_ffmpeg) {
-              push(EncoderBackend::FfmpegNvenc);
-              push(EncoderBackend::NvencSdk);
-            } else {
-              push(EncoderBackend::NvencSdk);
-              push(EncoderBackend::FfmpegNvenc);
-            }
-          } else if (flags.prefer_ffmpeg) {
-            push(EncoderBackend::FfmpegNvenc);
-          }
-          break;
-        case GpuVendor::Intel:
-          if (flags.enable_intel_qsv || flags.prefer_ffmpeg) {
-            push(EncoderBackend::FfmpegQsv);
-          }
-          break;
-        case GpuVendor::Unknown:
-          break;
-      }
-    }
+  std::vector<EncoderBackend> chain;
+  if (has_d3d_device && vendor == GpuVendor::Amd) {
+    chain.push_back(EncoderBackend::Amf);
+    chain.push_back(EncoderBackend::FfmpegAmf);
   }
-
-  push(EncoderBackend::Mft);
-  if (!hevc) push(EncoderBackend::Software);
+  chain.push_back(EncoderBackend::Mft);
+  if (!hevc) chain.push_back(EncoderBackend::Software);
   return chain;
 }
 

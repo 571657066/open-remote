@@ -1644,7 +1644,7 @@ void ScreenStreamer::Run(CaptureFormat format, std::function<bool(const uint8_t*
         }
         // The GPU encoder gave up: carry on with the CPU one (H.264 only:
         // the session's codec cannot change).
-        if ((encoder->hardware() || (encoder->experimental_h264() && use_gpu)) && !format.hevc && !format.av1 && !switching) {
+        if (encoder->hardware() && !format.hevc && !format.av1 && !switching) {
           encoder.reset();
           encoder = std::make_unique<VideoEncoder>(width, height, fps, bitrate_, false, counting_send);
           use_gpu = false;

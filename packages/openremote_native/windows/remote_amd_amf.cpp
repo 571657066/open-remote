@@ -6,7 +6,7 @@
 #include "remote_amd_amf.h"
 
 #include "amf_session.h"
-#include "h264_experiment.h"
+#include "h264.h"
 
 #include <components/ColorSpace.h>
 
@@ -205,7 +205,7 @@ std::unique_ptr<AmdAmfEncoder> AmdAmfEncoder::Open(ID3D11Device* device, int wid
     e->SetProperty(AMF_VIDEO_ENCODER_OUTPUT_COLOR_PRIMARIES, AMF_COLOR_PRIMARIES_BT709);
   }
   if (e->Init(amf::AMF_SURFACE_NV12, width, height) != AMF_OK ||
-      !CheckH264Amf(e, fps, bitrate, false)) return nullptr;
+      !CheckH264Amf(e, fps, bitrate)) return nullptr;
   return std::unique_ptr<AmdAmfEncoder>(new AmdAmfEncoder(std::move(state)));
 }
 
@@ -239,12 +239,10 @@ bool AmdAmfEncoder::Encode(ID3D11Texture2D* texture, int64_t pts, int64_t durati
 
 bool AmdAmfEncoder::SetBitrate(int bitrate) {
   if (impl_->hevc) return impl_->SetRate(bitrate);
-  const bool ok = impl_->h264_rate.Set(impl_->encoder, impl_->properties, bitrate);
-  LogH264AmfRate(impl_->encoder, false, bitrate, ok);
-  return ok;
+  return impl_->h264_rate.Set(impl_->encoder, impl_->properties, bitrate);
 }
 
-bool CheckH264Amf(amf::AMFComponent* e, int fps, int bitrate, bool via_ffmpeg) {
+bool CheckH264Amf(amf::AMFComponent* e, int fps, int bitrate) {
   const auto& p = AmfProperties(false);
   const auto b = ReadAmf(e, AMF_VIDEO_ENCODER_B_PIC_PATTERN);
   const auto profile = ReadAmf(e, AMF_VIDEO_ENCODER_PROFILE);
@@ -267,20 +265,7 @@ bool CheckH264Amf(amf::AMFComponent* e, int fps, int bitrate, bool via_ffmpeg) {
                   (output == p.whole_frame || output == -1) && matrix == AMF_VIDEO_CONVERTER_COLOR_PROFILE_709 &&
                   transfer == AMF_COLOR_TRANSFER_CHARACTERISTIC_BT709 && primaries == AMF_COLOR_PRIMARIES_BT709 &&
                   full == 0 && ReadAmf(e, p.target) == bitrate && ReadAmf(e, p.peak) == bitrate;
-  LogH264Experiment("amf_open backend=%s ok=%d usage=%lld speed=%lld rc=%lld latency=%lld b=%lld profile=%lld "
-                    "level=%lld gop=%lld refs=%lld analysis=%lld preencode=%lld filler=%lld skip=%lld "
-                    "output=%lld headers=%lld matrix=%lld transfer=%lld primaries=%lld full=%lld",
-                    via_ffmpeg ? "ffmpeg" : "amf", ok, ReadAmf(e, p.usage), ReadAmf(e, p.quality), ReadAmf(e, p.control),
-                    latency, b, profile, ReadAmf(e, AMF_VIDEO_ENCODER_PROFILE_LEVEL), gop, refs, analysis, preencode,
-                    filler, skip, output, headers, matrix, transfer, primaries, full);
-  LogH264AmfRate(e, via_ffmpeg, bitrate, ok);
   return ok;
-}
-
-void LogH264AmfRate(amf::AMFComponent* e, bool via_ffmpeg, int bitrate, bool ok) {
-  const auto& p = AmfProperties(false);
-  LogH264Experiment("rate backend=%s requested=%d ok=%d target=%lld peak=%lld vbv=%lld",
-                    via_ffmpeg ? "ffmpeg" : "amf", bitrate, ok, ReadAmf(e, p.target), ReadAmf(e, p.peak), ReadAmf(e, p.vbv));
 }
 
 AmdAmfEncoder::AmdAmfEncoder(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}

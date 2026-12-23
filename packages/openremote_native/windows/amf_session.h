@@ -89,8 +89,7 @@ inline bool CheckAmfPreset(amf::AMFComponent* e, const AmfCodec& p) {
   return ReadAmf(e, p.usage) == p.ull && ReadAmf(e, p.quality) == p.speed && ReadAmf(e, p.control) == p.cbr;
 }
 
-bool CheckH264Amf(amf::AMFComponent* encoder, int fps, int bitrate, bool via_ffmpeg);
-void LogH264AmfRate(amf::AMFComponent* encoder, bool via_ffmpeg, int bitrate, bool ok);
+bool CheckH264Amf(amf::AMFComponent* encoder, int fps, int bitrate);
 
 // Target and peak of a running encoder, without a new session or keyframe.
 // The peak never drops below the target on the way.

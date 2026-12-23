@@ -21,10 +21,9 @@
 #include <strmif.h>
 #include <wrl/client.h>
 
-#include "amd_hevc_output.h"
 #include "capture_backend_policy.h"
 #include "encoder_guard.h"
-#include "h264_experiment.h"
+#include "h264.h"
 #include "remote_media.h"
 
 #include <algorithm>
@@ -146,7 +145,6 @@ class VideoEncoder {
   // Takes NV12 textures (EncodeTexture) as well as memory.
   bool gpu_input() const { return manager_ != nullptr || direct_ != nullptr; }
   bool uses_direct() const { return direct_ != nullptr; }
-  bool experimental_h264() const { return h264_experiment_ != H264Backend::Default; }
   const std::string& name() const { return name_; }
   EncoderBackend backend() const { return active_backend_; }
   const char* backend_name() const { return EncoderBackendName(active_backend_); }
@@ -195,8 +193,6 @@ class VideoEncoder {
   bool OpenHardware(int bitrate, ID3D11Device* device);
   bool OpenSoftware(int bitrate);
   void LogEncoderEvent(const char* event, const char* detail = nullptr) const;
-  int64_t ReadOption(const GUID& key);
-  void LogMftRate(int requested, bool ok);
   bool Setup(int bitrate, bool amd = false);
   bool ApplyBitrate(int bitrate);
   void Outputs();
@@ -208,8 +204,6 @@ class VideoEncoder {
   void Publish(IMFSample* sample, const Send& send);
   bool SendPicture(const uint8_t* frame, size_t size, int64_t source_us, int64_t pts, bool timed,
                    bool random_access, const Send& send, bool direct);
-  void NoteAmdHevcOutput(const HevcOutput* output, size_t raw_size, size_t removed, bool queued);
-  void LogAmdHevcOutput();
   bool SetOption(const GUID& key, uint32_t value);
   void Common(IMFMediaType* type, const GUID& codec) const;
   bool Normalize(const uint8_t* b, size_t n, const uint8_t** out, size_t* out_size);
@@ -229,15 +223,12 @@ class VideoEncoder {
   int encode_count_ = 0;
   std::mutex timing_mutex_;
   std::map<int64_t, int64_t> timing_by_pts_;
-  std::vector<uint8_t> h264_headers_;
-  std::vector<uint8_t> h264_with_headers_;
   std::vector<uint8_t> h264_tagged_;
   Microsoft::WRL::ComPtr<IMFDXGIDeviceManager> manager_;
   Microsoft::WRL::ComPtr<ID3D11Device> hardware_device_;
   std::shared_ptr<DirectEncoder> direct_;
   std::unique_ptr<WatchdogWorker> direct_worker_;
   bool direct_keyframe_ = true;
-  EncoderExperimentFlags exp_flags_;
   GpuAdapterInfo gpu_info_;
   std::vector<EncoderBackend> backend_chain_;
   size_t chain_index_ = 0;
@@ -247,7 +238,6 @@ class VideoEncoder {
   std::mutex bitrate_guard_mutex_;
   BitrateComplianceMonitor bitrate_monitor_;
   std::atomic<bool> mft_reopen_for_bitrate_{false};
-  H264Backend h264_experiment_ = H264Backend::Default;
   Send send_;
   std::thread output_thread_;
   std::mutex mutex_, option_mutex_;
@@ -266,18 +256,6 @@ class VideoEncoder {
   FILE* encoder_log_;
   int peak_bitrate_ = 0;
   int bitrate_ = 0;
-  bool strip_amd_hevc_filler_ = false;
-  bool recover_amd_hevc_skip_ = false;
-  bool trace_amd_hevc_ = false;
-  std::atomic<int> amd_hevc_target_{0};
-  // Output thread only, or after it has joined.
-  std::vector<uint8_t> without_filler_;
-  HevcSkipRecovery skip_recovery_;
-  struct {
-    HevcSkipRecovery::Clock::time_point since{};
-    size_t raw_bytes = 0, filler_bytes = 0, removed_bytes = 0;
-    unsigned frames = 0, parsed = 0, tiny = 0, idr = 0, requests = 0, accepted = 0;
-  } amd_hevc_stats_;
   int64_t frame_ = 0;
   std::mutex display_mutex_;
   int64_t first_display_time_ = -1;

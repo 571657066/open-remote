@@ -45,28 +45,10 @@ bool HasRandomAccessPicture(const uint8_t* data, size_t size, bool hevc) {
   }
   return false;
 }
-bool EncoderExperimentEnabled(const wchar_t* name) {
-  wchar_t value[2]{};
-  return ::GetEnvironmentVariableW(name, value, 2) == 1 && value[0] == L'1';
-}
 
 constexpr auto kDirectOpenWatchdog = std::chrono::milliseconds(3000);
 constexpr auto kDirectEncodeWatchdog = std::chrono::milliseconds(300);
 constexpr auto kDirectControlWatchdog = std::chrono::milliseconds(300);
-
-std::string ReadEnvUtf8(const char* name) {
-  const DWORD needed = ::GetEnvironmentVariableA(name, nullptr, 0);
-  if (needed == 0) return {};
-  std::string out(needed, '\0');
-  const DWORD got = ::GetEnvironmentVariableA(name, out.data(), needed);
-  if (got == 0 || got >= needed) return {};
-  out.resize(got);
-  return out;
-}
-
-EncoderExperimentFlags ReadRuntimeEncoderFlags() {
-  return ParseEncoderFlags({}, ReadEnvUtf8("OPENREMOTE_H264_ENCODER"));
-}
 
 std::string WideToUtf8Local(const wchar_t* text) {
   if (!text || !text[0]) return {};
@@ -261,13 +243,11 @@ bool GpuNv12::Prepare(ID3D11Texture2D* bgra, int width, int height) {
 VideoEncoder::VideoEncoder(int width, int height, int fps, int bitrate, bool hardware, Send send, ID3D11Device* device,
                            bool hevc, bool av1, uint8_t color, FILE* log)
     : width_(width), height_(height), fps_(fps), hevc_(hevc), av1_(av1), color_(color), encoder_log_(log), send_(std::move(send)) {
-  if (!hevc && !av1 && !color) h264_experiment_ = RequestedH264Backend();
-  exp_flags_ = ReadRuntimeEncoderFlags();
   gpu_info_ = QueryGpuAdapterInfo(device);
   hardware_device_ = device;
   bitrate_ = bitrate;
   backend_chain_ = PlanEncoderBackends(GpuVendorFromId(gpu_info_.vendor_id), hevc_, av1_, color_,
-                                       hardware, device != nullptr, exp_flags_);
+                                       hardware, device != nullptr);
   fallback_history_.Reset(backend_chain_.empty() ? EncoderBackend::Unknown : backend_chain_.front());
   OpenFromChain(0, bitrate, device);
 }
@@ -413,8 +393,6 @@ bool VideoEncoder::OpenDirectBackend(EncoderBackend backend, int bitrate, ID3D11
       if (st == WatchdogWorker::Status::Timeout) *fail_reason = "open_timeout";
       else *fail_reason = result->reason.empty() ? "open_failed" : result->reason;
     }
-    if (!hevc_) LogH264Experiment("open_failed backend=%s reason=%s", EncoderBackendName(backend),
-                                  fail_reason ? fail_reason->c_str() : "");
     return false;
   }
 
@@ -428,7 +406,6 @@ bool VideoEncoder::OpenDirectBackend(EncoderBackend backend, int bitrate, ID3D11
   high_ = !hevc_;
   bitrate_ = bitrate;
   ok_ = true;
-  if (!hevc_) LogH264Experiment("active name=%s backend=%s", name_.c_str(), EncoderBackendName(backend));
   return true;
 }
 
@@ -469,10 +446,6 @@ bool VideoEncoder::OpenSoftware(int bitrate) {
   }
   ok_ = Setup(bitrate);
   name_ = std::string(high_ ? "H.264 High" : "H.264") + " \xC2\xB7 CPU";
-  if (h264_experiment_ != H264Backend::Default) {
-    name_ += " MFT";
-    LogH264Experiment("active name=%s ok=%d", name_.c_str(), ok_);
-  }
   return ok_;
 }
 
@@ -571,10 +544,6 @@ recover:
   const EncoderBackend failed_backend = active_backend_;
   const auto device = hardware_device_;
   LogEncoderEvent(reason, EncoderBackendName(failed_backend));
-  if (!hevc_) {
-    LogH264Experiment("encode_failed name=%s backend=%s reason=%s pts=%lld",
-                      name_.c_str(), EncoderBackendName(failed_backend), reason, static_cast<long long>(pts));
-  }
   CloseDirect();
 
   const HealthAction action = health_guard_.RecordFailure(timed_out, now);
@@ -642,10 +611,7 @@ bool VideoEncoder::DisplaySwitchPending() {
 void VideoEncoder::RequestKeyframe() {
   if (direct_) direct_keyframe_ = true;
   else {
-    const bool accepted = SetOption(CODECAPI_AVEncVideoForceKeyFrame, 1);
-    if (h264_experiment_ != H264Backend::Default) {
-      LogH264Experiment("keyframe backend=mft accepted=%d", accepted);
-    }
+    SetOption(CODECAPI_AVEncVideoForceKeyFrame, 1);
   }
 }
 
@@ -692,10 +658,6 @@ bool VideoEncoder::SetBitrate(int bitrate) {
     return true;
   }
   const bool applied = ApplyBitrate(bitrate);
-  if (h264_experiment_ != H264Backend::Default) {
-    LogMftRate(bitrate, applied);
-  }
-  if (recover_amd_hevc_skip_ || trace_amd_hevc_) amd_hevc_target_.store(bitrate_, std::memory_order_relaxed);
   if (async_) {
     BitrateAction action = BitrateAction::None;
     {
@@ -715,11 +677,6 @@ bool VideoEncoder::SetBitrate(int bitrate) {
 bool VideoEncoder::ApplyBitrate(int bitrate) {
   auto write = [this](const GUID& option, int& applied, int value) {
     if (applied != value && !SetOption(option, value)) return false;
-    const int64_t actual = h264_experiment_ != H264Backend::Default ? ReadOption(option) : -1;
-    if (actual >= 0 && actual <= kMaxVideoBitrate) {
-      applied = static_cast<int>(actual);
-      return applied == value;
-    }
     applied = value;
     return true;
   };
@@ -798,9 +755,6 @@ void VideoEncoder::Reset() {
   }
   if (activate_) activate_->ShutdownObject();
   if (output_thread_.joinable()) output_thread_.join();
-  LogAmdHevcOutput();
-  amd_hevc_stats_ = {};
-  skip_recovery_ = {};
   failed_ = false;
   events_.Reset();
   codec_.Reset();
@@ -812,10 +766,6 @@ void VideoEncoder::Reset() {
   need_input_ = 0;
   in_flight_ = 0;
   async_wait_guard_.Reset();
-  if (h264_experiment_ != H264Backend::Default) {
-    timing_by_pts_.clear();
-    h264_headers_.clear();
-  }
 }
 
 bool VideoEncoder::OpenHardware(int bitrate, ID3D11Device* device) {
@@ -861,10 +811,6 @@ bool VideoEncoder::OpenHardware(int bitrate, ID3D11Device* device) {
           const char* codec = color_ == 1 ? "H.265 4:4:4" : color_ == 2 ? "H.265 Main 10" :
                               av1_ ? "AV1 Main" : hevc_ ? "H.265 Main" : high_ ? "H.264 High" : "H.264";
           name_ = std::string(codec) + " \xC2\xB7 " + vendor;
-          if (h264_experiment_ != H264Backend::Default) {
-            name_ += " MFT";
-            LogH264Experiment("active name=%s gpu=%d", name_.c_str(), manager_ != nullptr);
-          }
           opened = true;
           output_thread_ = std::thread([this] { Outputs(); });
         }
@@ -879,26 +825,17 @@ bool VideoEncoder::OpenHardware(int bitrate, ID3D11Device* device) {
 }
 
 bool VideoEncoder::Setup(int bitrate, bool amd) {
-  const bool amd_hevc_sdr = amd && hevc_ && !av1_ && !color_;
-  strip_amd_hevc_filler_ = amd_hevc_sdr && EncoderExperimentEnabled(L"OPENREMOTE_AMD_HEVC_STRIP_FILLER");
-  recover_amd_hevc_skip_ = amd_hevc_sdr && EncoderExperimentEnabled(L"OPENREMOTE_AMD_HEVC_RECOVER_SKIP");
-  trace_amd_hevc_ = amd_hevc_sdr && EncoderExperimentEnabled(L"OPENREMOTE_AMD_HEVC_TRACE");
-  amd_hevc_target_.store(bitrate, std::memory_order_relaxed);
   encoder_->QueryInterface(IID_ICodecAPI, reinterpret_cast<void**>(codec_.ReleaseAndGetAddressOf()));
   SetOption(CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_CBR);
   SetOption(CODECAPI_AVEncCommonMeanBitRate, bitrate);
   // Some AMD HEVC transforms acknowledge a new mean but keep emitting at the
   // old cap until explicitly given a peak. Unsupported transforms stay on the
   // existing mean-only path.
-  peak_bitrate_ = amd && (hevc_ || h264_experiment_ != H264Backend::Default) && SetOption(CODECAPI_AVEncCommonMaxBitRate, bitrate) ? bitrate : 0;
+  peak_bitrate_ = amd && hevc_ && SetOption(CODECAPI_AVEncCommonMaxBitRate, bitrate) ? bitrate : 0;
   // Lost frames are repaired on request (PLI); periodic keyframes would
   // only add bursts.
   SetOption(CODECAPI_AVEncMPVGOPSize, fps_ * 60);
   SetOption(CODECAPI_AVEncMPVDefaultBPictureCount, 0);
-  if (h264_experiment_ != H264Backend::Default) {
-    SetOption(CODECAPI_AVEncCommonQualityVsSpeed, 0);  // 0 is the fastest CodecAPI setting.
-    SetOption(CODECAPI_AVEncVideoMaxNumRefFrame, 1);
-  }
   if (codec_) {
     VARIANT on{};
     on.vt = VT_BOOL;
@@ -962,13 +899,7 @@ bool VideoEncoder::Setup(int bitrate, bool amd) {
     // High (CABAC, 8x8 transforms: sharper text for the bits); Baseline
     // where the encoder has no High.
     output->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High);
-    if (h264_experiment_ != H264Backend::Default)
-      output->SetUINT32(MF_MT_MPEG2_LEVEL, H264Level(width_, height_, fps_, bitrate));
     hr = encoder_->SetOutputType(0, output.Get(), 0);
-    if (FAILED(hr) && h264_experiment_ != H264Backend::Default) {
-      output->DeleteItem(MF_MT_MPEG2_LEVEL);
-      hr = encoder_->SetOutputType(0, output.Get(), 0);
-    }
     if (FAILED(hr) && bitrate <= kDefaultVideoBitrate) {
       output->SetUINT32(MF_MT_MPEG2_LEVEL, width_ * height_ > 1920 * 1088 ? eAVEncH264VLevel5_2 : eAVEncH264VLevel4_2);
       hr = encoder_->SetOutputType(0, output.Get(), 0);
@@ -997,30 +928,6 @@ bool VideoEncoder::Setup(int bitrate, bool amd) {
       FAILED(hr = encoder_->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0))) {
     error_ = Failure("Video encoder start", hr);
     return false;
-  }
-  if (h264_experiment_ != H264Backend::Default) {
-    ComPtr<IMFMediaType> active;
-    if (SUCCEEDED(encoder_->GetOutputCurrentType(0, &active))) {
-      UINT32 bytes = 0;
-      if (SUCCEEDED(active->GetBlobSize(MF_MT_MPEG_SEQUENCE_HEADER, &bytes)) && bytes <= 65536) {
-        h264_headers_.resize(bytes);
-        if (FAILED(active->GetBlob(MF_MT_MPEG_SEQUENCE_HEADER, h264_headers_.data(), bytes, nullptr)))
-          h264_headers_.clear();
-      }
-      LogH264Experiment("mft_color matrix=%u transfer=%u primaries=%u range=%u profile=%u level=%u",
-                       MFGetAttributeUINT32(active.Get(), MF_MT_YUV_MATRIX, 0),
-                       MFGetAttributeUINT32(active.Get(), MF_MT_TRANSFER_FUNCTION, 0),
-                       MFGetAttributeUINT32(active.Get(), MF_MT_VIDEO_PRIMARIES, 0),
-                       MFGetAttributeUINT32(active.Get(), MF_MT_VIDEO_NOMINAL_RANGE, 0),
-                       MFGetAttributeUINT32(active.Get(), MF_MT_MPEG2_PROFILE, 0),
-                       MFGetAttributeUINT32(active.Get(), MF_MT_MPEG2_LEVEL, 0));
-    }
-    LogH264Experiment("mft_open rc=%lld speed=%lld latency=%lld b=%lld refs=%lld gop=%lld",
-                      ReadOption(CODECAPI_AVEncCommonRateControlMode), ReadOption(CODECAPI_AVEncCommonQualityVsSpeed),
-                      ReadOption(CODECAPI_AVLowLatencyMode), ReadOption(CODECAPI_AVEncMPVDefaultBPictureCount),
-                      ReadOption(CODECAPI_AVEncVideoMaxNumRefFrame), ReadOption(CODECAPI_AVEncMPVGOPSize));
-    LogMftRate(bitrate, true);
-    RequestKeyframe();
   }
   return true;
 }
@@ -1173,105 +1080,20 @@ void VideoEncoder::Publish(IMFSample* sample, const Send& send) {
       NormalizeAv1(bytes, count, MFGetAttributeUINT32(sample, MFSampleExtension_CleanPoint, FALSE) != 0,
                    &frame, &size, &random_access) :
       Normalize(bytes, count, &frame, &size);
-  const bool inspect = strip_amd_hevc_filler_ || recover_amd_hevc_skip_ || trace_amd_hevc_;
-  HevcOutput hevc_output;
-  const bool inspected = inspect && normalized && size > 0 &&
-                         InspectHevcOutput(frame, size, hevc_output,
-                                           strip_amd_hevc_filler_ ? &without_filler_ : nullptr);
-  const size_t removed = strip_amd_hevc_filler_ && inspected ? hevc_output.filler_bytes : 0;
-  bool queued = false;
   if (normalized && size > 0) {
-    if (removed) {
-      frame = without_filler_.data();
-      size = without_filler_.size();
-    }
-    if (h264_experiment_ != H264Backend::Default) {
-      auto nal = H264NalFlags(frame, size);
-      if ((nal & 1) && nal != 7 && IsAnnexB(h264_headers_.data(), h264_headers_.size()) &&
-          H264NalFlags(h264_headers_.data(), h264_headers_.size()) == 6) {
-        h264_with_headers_ = h264_headers_;
-        h264_with_headers_.insert(h264_with_headers_.end(), frame, frame + size);
-        frame = h264_with_headers_.data();
-        size = h264_with_headers_.size();
-        nal = 7;
-      }
-      if (nal & 2) {
-        TagH264Bt709(frame, size, h264_tagged_);
-        if (!h264_tagged_.empty()) {
-          frame = h264_tagged_.data();
-          size = h264_tagged_.size();
-        }
-      }
-    }
-    if (size > 0) {
-      queued = SendPicture(frame, size, source_us, pts, timed, random_access, send, false);
-      if (async_ && queued) {
-        const bool is_key = av1_ ? random_access
-                                 : (hevc_ ? HasRandomAccessPicture(frame, size, true)
-                                          : ((H264NalFlags(frame, size) & 1) != 0));
-        std::lock_guard<std::mutex> lock(bitrate_guard_mutex_);
-        if (bitrate_monitor_.OnEncodedFrame(size, is_key, BitrateComplianceMonitor::Clock::now()) ==
-            BitrateAction::ReopenWithIdr) {
-          mft_reopen_for_bitrate_.store(true, std::memory_order_relaxed);
-        }
+    const bool queued = SendPicture(frame, size, source_us, pts, timed, random_access, send, false);
+    if (async_ && queued) {
+      const bool is_key = av1_ ? random_access
+                               : (hevc_ ? HasRandomAccessPicture(frame, size, true)
+                                        : ((H264NalFlags(frame, size) & 1) != 0));
+      std::lock_guard<std::mutex> lock(bitrate_guard_mutex_);
+      if (bitrate_monitor_.OnEncodedFrame(size, is_key, BitrateComplianceMonitor::Clock::now()) ==
+          BitrateAction::ReopenWithIdr) {
+        mft_reopen_for_bitrate_.store(true, std::memory_order_relaxed);
       }
     }
   }
   buffer->Unlock();
-  if (recover_amd_hevc_skip_ || trace_amd_hevc_) {
-    NoteAmdHevcOutput(inspected ? &hevc_output : nullptr, count, removed, queued);
-  }
-}
-
-void VideoEncoder::NoteAmdHevcOutput(const HevcOutput* output, size_t raw_size, size_t removed, bool queued) {
-  using namespace std::chrono_literals;
-  const auto now = HevcSkipRecovery::Clock::now();
-  const int target = amd_hevc_target_.load(std::memory_order_relaxed);
-  // Gate the heuristic below 0.025 bits per pixel per frame. The congestion
-  // controller still owns the target bitrate, including its lowest rates.
-  const bool low_rate = 40LL * target < static_cast<int64_t>(width_) * height_ * fps_;
-  const bool suspect = low_rate && queued && output && output->tiny_inter;
-  const bool request = recover_amd_hevc_skip_ && skip_recovery_.Observe(suspect, now);
-  const bool accepted = request && SetOption(CODECAPI_AVEncVideoForceKeyFrame, 1);
-  if (!trace_amd_hevc_) return;
-  auto& stats = amd_hevc_stats_;
-  if (!stats.frames) stats.since = now;
-  ++stats.frames;
-  stats.raw_bytes += raw_size;
-  if (output) {
-    ++stats.parsed;
-    stats.filler_bytes += output->filler_bytes;
-    stats.removed_bytes += removed;
-    stats.tiny += output->tiny_inter;
-    stats.idr += output->idr;
-  }
-  stats.requests += request;
-  stats.accepted += accepted;
-  if (now - stats.since >= 1s) {
-    LogAmdHevcOutput();
-    stats = {};
-  }
-}
-
-void VideoEncoder::LogAmdHevcOutput() {
-  const auto& stats = amd_hevc_stats_;
-  if (!stats.frames) return;
-  wchar_t dir[MAX_PATH]{};
-  const DWORD length = ::GetTempPathW(MAX_PATH, dir);
-  if (!length || length >= MAX_PATH) return;
-  const auto path = std::wstring(dir) + L"openremote_remote.log";
-  if (FILE* log = _wfsopen(path.c_str(), L"a", _SH_DENYNO)) {
-    SYSTEMTIME st{};
-    ::GetLocalTime(&st);
-    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(HevcSkipRecovery::Clock::now() - stats.since);
-    std::fprintf(log, "%02u:%02u:%02u.%03u [amd-hevc] pid %lu %dx%d@%d strip %d recover %d target %d window_ms %lld "
-                      "frames %u parsed %u raw %zu filler %zu removed %zu tiny %u idr %u requests %u accepted %u\n",
-                 st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, ::GetCurrentProcessId(), width_, height_, fps_,
-                 strip_amd_hevc_filler_, recover_amd_hevc_skip_, amd_hevc_target_.load(std::memory_order_relaxed),
-                 static_cast<long long>(ms.count()), stats.frames, stats.parsed, stats.raw_bytes, stats.filler_bytes,
-                 stats.removed_bytes, stats.tiny, stats.idr, stats.requests, stats.accepted);
-    std::fclose(log);
-  }
 }
 
 bool VideoEncoder::SendPicture(const uint8_t* frame, size_t size, int64_t source_us, int64_t pts, bool timed,
@@ -1313,25 +1135,6 @@ bool VideoEncoder::SetOption(const GUID& key, uint32_t value) {
   return SUCCEEDED(codec_->SetValue(&key, &v));
 }
 
-int64_t VideoEncoder::ReadOption(const GUID& key) {
-  if (!codec_) return -1;
-  std::lock_guard<std::mutex> lock(option_mutex_);
-  VARIANT value{};
-  int64_t result = -1;
-  if (SUCCEEDED(codec_->GetValue(&key, &value))) {
-    if (value.vt == VT_UI4) result = value.ulVal;
-    else if (value.vt == VT_I4) result = value.lVal;
-    else if (value.vt == VT_BOOL) result = value.boolVal != VARIANT_FALSE;
-  }
-  ::VariantClear(&value);
-  return result;
-}
-
-void VideoEncoder::LogMftRate(int requested, bool ok) {
-  LogH264Experiment("rate backend=mft requested=%d ok=%d target=%lld peak=%lld", requested, ok,
-                    ReadOption(CODECAPI_AVEncCommonMeanBitRate), ReadOption(CODECAPI_AVEncCommonMaxBitRate));
-}
-
 void VideoEncoder::Common(IMFMediaType* type, const GUID& codec) const {
   type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
   type->SetGUID(MF_MT_SUBTYPE, codec);
@@ -1339,10 +1142,6 @@ void VideoEncoder::Common(IMFMediaType* type, const GUID& codec) const {
   ::MFSetAttributeRatio(type, MF_MT_FRAME_RATE, fps_, 1);
   ::MFSetAttributeRatio(type, MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
   type->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
-  if (h264_experiment_ != H264Backend::Default) {
-    type->SetUINT32(MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709);
-    type->SetUINT32(MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709);
-  }
   type->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709);
   type->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
 }
@@ -1551,9 +1350,8 @@ bool ListsGpuEncoder(bool hevc) {
     }
     if (!listed) {
       const auto gpu = QueryGpuAdapterInfo();
-      const auto flags = media_internal::ReadRuntimeEncoderFlags();
       const auto chain = media_internal::PlanEncoderBackends(
-          media_internal::GpuVendorFromId(gpu.vendor_id), hevc, false, 0, true, true, flags);
+          media_internal::GpuVendorFromId(gpu.vendor_id), hevc, false, 0, true, true);
       for (const auto backend : chain) {
         if (media_internal::IsDirectBackend(backend) && media_internal::DirectRuntimePresent(backend)) {
           listed = true;
