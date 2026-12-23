@@ -95,14 +95,15 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
   FlutterWindow window(project, !session_window);
-  // 960 x 640 logical pixels, shrunk to fit the work area, centred.
+  // 844 x 574 visible logical pixels plus the invisible resize borders, shrunk
+  // to fit the work area, centred.
   RECT work{};
   ::SystemParametersInfo(SPI_GETWORKAREA, 0, &work, 0);
   const double scale = ::GetDpiForSystem() / 96.0;
   const int work_w = static_cast<int>((work.right - work.left) / scale);
   const int work_h = static_cast<int>((work.bottom - work.top) / scale);
-  const int width = std::min(960, work_w - 40);
-  const int height = std::min(640, work_h - 24);
+  const int width = std::min(860, work_w - 40);
+  const int height = std::min(582, work_h - 24);
   Win32Window::Point origin(static_cast<int>(work.left / scale) + (work_w - width) / 2,
                             static_cast<int>(work.top / scale) + (work_h - height) / 2);
   Win32Window::Size size(width, height);

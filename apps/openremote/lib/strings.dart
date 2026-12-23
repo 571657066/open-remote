@@ -72,6 +72,7 @@ class S {
     'Pair locally without signing in',
   );
   String get lanSearchAgain => _t('重新搜索', 'Search again');
+  String get lanSearchProgress => _t('正在搜索', 'Searching…');
   String get lanEnterAddress => _t('输入被控端地址', 'Enter host address');
   String get lanPairOptions => _t('本机配对码与地址', 'Pairing code and address');
   String get lanOtherMethods => _t('其他配对方式', 'Other ways to pair');
@@ -902,10 +903,15 @@ class S {
   );
   String get permissionTitle => _t('需要系统权限', 'Permission needed');
   String get startupPermissionsTitle => _t('开启被控权限', 'Enable host permissions');
-  String get startupPermissionsBody => _t(
-    '为避免远程控制或文件传输时被系统授权弹窗卡住，建议现在开启以下权限：',
-    'Enable these macOS permissions so remote control and file transfer work smoothly without system prompts blocking access:',
-  );
+  String hostSetupBody({required bool windows}) => windows
+      ? _t(
+          '看屏幕和操作普通桌面现在就能用。下面几项按需安装，也可以以后在 设置 › 安全 里装。安装时 Windows 会请你确认。',
+          'Viewing and controlling the regular desktop already works. Install what you need below, now or later in Settings › Security. Windows asks you to approve each one.',
+        )
+      : _t(
+          '其他设备要远控这台 Mac，需要开启屏幕录制和辅助功能。其余几项按需开启，也可以以后在设置里处理。',
+          'Other devices need Screen Recording and Accessibility to control this Mac. The rest are optional and stay available in Settings.',
+        );
   String missingPermissionsBanner(List<String> names) => _t(
     '未开启被控权限（${names.join('、')}），远控或文件访问可能受限',
     'Missing host permissions (${names.join(', ')}); remote control or file access may be blocked',

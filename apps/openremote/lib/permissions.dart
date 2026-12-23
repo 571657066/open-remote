@@ -11,6 +11,8 @@ import 'package:openremote_native/openremote_native.dart';
 import 'package:openremote_ui/openremote_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'awdl_notice.dart';
+import 'macos_app.dart';
 import 'state.dart';
 import 'strings.dart';
 
@@ -24,6 +26,8 @@ typedef _HostPermissionStatus = ({
 });
 
 bool get _isMacOS => !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+bool get _isWindows =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
 /// Unified permission guidance dialog shared by incoming control, wireless
 /// second display, keyboard shortcut settings and Settings › 安全.
@@ -48,49 +52,66 @@ Future<void> showPermissionGuideDialog(
 
 final _permissionRefreshSignal = ValueNotifier<int>(0);
 
-/// Unified multi-permission checklist modal used on first macOS launch/login
-/// and from the main-window missing-permission banner.
+/// Unified host setup checklist used on first launch/login (macOS permissions,
+/// or the Windows service and virtual display) and from the macOS main-window
+/// missing-permission banner.
 Future<void> showHostPermissionsChecklistDialog(BuildContext context) async {
-  await showOUDialog<void>(
-    context,
-    builder: (_) => const _HostPermissionsChecklistDialog(),
-  );
+  await showOUDialog<void>(context, builder: (_) => const _HostSetupDialog());
   _permissionRefreshSignal.value++;
 }
 
-/// One-time post-login guidance on macOS when any host permission is missing.
-/// Clicking "稍后" records the prompt so subsequent launches stay quiet while
-/// [HostPermissionBanner] and Settings › 安全 remain available.
-abstract final class MacPermissionGuide {
-  static const _promptedKey = 'mac.hostPermissionsPrompted';
-  static Future<void>? _active;
+/// One-time post-login guidance when this computer is not fully set up to be
+/// controlled: a missing macOS permission, or no Windows service. "稍后"
+/// records the prompt so later launches stay quiet; Settings › 安全 (and
+/// [HostPermissionBanner] on macOS) remain available.
+abstract final class HostPermissionGuide {
+  static const _macPromptedKey = 'mac.hostPermissionsPrompted';
+  static const _windowsPromptedKey = 'windows.hostSetupPrompted';
+  static Future<bool>? _active;
 
   static bool get supported =>
-      _isMacOS &&
-      ORRemote.supported &&
-      !AppState.demoMode;
+      (_isMacOS || _isWindows) && ORRemote.supported && !AppState.demoMode;
 
-  static Future<void> onLogin(BuildContext context) {
-    if (!supported) return Future.value();
+  /// Returns whether the dialog was shown.
+  static Future<bool> onLogin(BuildContext context) {
+    if (!supported) return Future.value(false);
     return _active ??= _offer(context).whenComplete(() {
       _active = null;
     });
   }
 
-  static Future<void> _offer(BuildContext context) async {
+  static Future<bool> _needed() async {
+    if (_micNeedsDriver(await ORRemote.hostMicrophoneSetupIssue())) return true;
+    if (_isWindows) {
+      // An installed but outdated service is left to Settings, so an app
+      // update never interrupts with this dialog.
+      final service = await ORRemote.hostService();
+      return service != null && !service.installed;
+    }
+    final granted = await ORRemote.hostPermissions();
+    return !(granted.screen && granted.input && granted.fullDisk) ||
+        await AWDLGuide.needsSetup();
+  }
+
+  static Future<bool> _offer(BuildContext context) async {
     try {
+      final key = _isWindows ? _windowsPromptedKey : _macPromptedKey;
       final store = await SharedPreferences.getInstance();
-      if (store.getBool(_promptedKey) == true) return;
-      final granted = await ORRemote.hostPermissions();
-      if (granted.screen && granted.input && granted.fullDisk) return;
-      await store.setBool(_promptedKey, true);
-      if (!context.mounted) return;
+      if (store.getBool(key) == true || !await _needed()) return false;
+      await store.setBool(key, true);
+      await AWDLGuide.markOffered();
+      if (!context.mounted) return false;
       await showHostPermissionsChecklistDialog(context);
+      return true;
     } on Exception {
       // Storage or native channel failures should not block app startup.
+      return false;
     }
   }
 }
+
+bool _micNeedsDriver(String? issue) =>
+    issue == 'windows-virtual-device-missing' || issue == 'no-virtual-device';
 
 Widget _grantedBadge(BuildContext context) {
   final c = context.or.colors;
@@ -205,8 +226,9 @@ class _PermissionGuideDialogState extends State<_PermissionGuideDialog>
       actions: [
         ORButton(
           label: isGranted ? s.done : s.later,
-          variant:
-              isGranted ? ORButtonVariant.primary : ORButtonVariant.secondary,
+          variant: isGranted
+              ? ORButtonVariant.primary
+              : ORButtonVariant.secondary,
           onPressed: () => Navigator.pop(context),
         ),
         if (!isGranted)
@@ -251,65 +273,21 @@ class _PermissionGuideDialogState extends State<_PermissionGuideDialog>
   }
 }
 
-class _HostPermissionsChecklistDialog extends StatefulWidget {
-  const _HostPermissionsChecklistDialog();
+class _HostSetupDialog extends StatefulWidget {
+  const _HostSetupDialog();
 
   @override
-  State<_HostPermissionsChecklistDialog> createState() =>
-      _HostPermissionsChecklistDialogState();
+  State<_HostSetupDialog> createState() => _HostSetupDialogState();
 }
 
-class _HostPermissionsChecklistDialogState
-    extends State<_HostPermissionsChecklistDialog>
-    with WidgetsBindingObserver {
-  _HostPermissionStatus? _granted;
-  Timer? _poll;
-
-  @override
-  void initState() {
-    super.initState();
-    if (!ORRemote.supported) return;
-    WidgetsBinding.instance.addObserver(this);
-    unawaited(_refresh());
-    _poll = Timer.periodic(const Duration(seconds: 1), (_) => _refresh());
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_refresh());
-  }
-
-  @override
-  void dispose() {
-    _poll?.cancel();
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  Future<void> _refresh() async {
-    final granted = await ORRemote.hostPermissions();
-    if (!mounted || granted == _granted) return;
-    setState(() => _granted = granted);
-  }
+class _HostSetupDialogState extends State<_HostSetupDialog> {
+  bool _hostReady = false;
+  bool _awdlReady = !AWDLGuide.supported;
 
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
-    final c = context.or.colors;
-    final t = context.or.text;
-    final granted = _granted;
-    final allGranted =
-        granted != null &&
-        granted.fullDisk &&
-        granted.screen &&
-        granted.input;
-    Widget actionButton(String label, VoidCallback onPressed, {bool primary = false}) =>
-        ORButton(
-          label: label,
-          variant: primary ? ORButtonVariant.primary : ORButtonVariant.secondary,
-          size: ORButtonSize.small,
-          onPressed: onPressed,
-        );
+    final complete = _hostReady && _awdlReady;
     return ORDialog(
       icon: Icons.verified_user_outlined,
       title: s.startupPermissionsTitle,
@@ -317,9 +295,10 @@ class _HostPermissionsChecklistDialogState
       closeTooltip: s.done,
       actions: [
         ORButton(
-          label: allGranted ? s.done : s.later,
-          variant:
-              allGranted ? ORButtonVariant.primary : ORButtonVariant.secondary,
+          label: complete ? s.done : s.later,
+          variant: complete
+              ? ORButtonVariant.primary
+              : ORButtonVariant.secondary,
           onPressed: () => Navigator.pop(context),
         ),
       ],
@@ -328,64 +307,182 @@ class _HostPermissionsChecklistDialogState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            s.startupPermissionsBody,
-            style: t.body.copyWith(color: c.textSecondary),
+            s.hostSetupBody(windows: _isWindows),
+            style: context.or.text.body.copyWith(
+              color: context.or.colors.textSecondary,
+            ),
           ),
           const SizedBox(height: ORSpace.md),
-          ORListGroup(
-            children: [
-              ORListRow(
-                icon: Icons.folder_outlined,
-                title: s.fullDiskAccess,
-                subtitle: s.fullDiskAccessHint,
-                trailing: granted?.fullDisk == true
-                    ? _grantedBadge(context)
-                    : actionButton(
-                        s.grantPermission,
-                        () => unawaited(
-                          ORRemote.openPermissionSettings(fullDisk: true),
-                        ),
-                      ),
-              ),
-              ORListRow(
-                icon: Icons.screen_share_outlined,
-                title: s.screenRecording,
-                subtitle: granted?.screenPending == true
-                    ? s.reopenToApplyHint
-                    : s.screenRecordingHint,
-                trailing: granted?.screen == true
-                    ? _grantedBadge(context)
-                    : granted?.screenPending == true
-                    ? actionButton(
-                        s.reopen,
-                        () => unawaited(ORRemote.relaunch()),
-                        primary: true,
-                      )
-                    : actionButton(
-                        s.grantPermission,
-                        () => unawaited(
-                          ORRemote.openPermissionSettings(screen: true),
-                        ),
-                      ),
-              ),
-              ORListRow(
-                icon: Icons.mouse_outlined,
-                title: s.accessibility,
-                subtitle: s.accessibilityHint,
-                trailing: granted?.input == true
-                    ? _grantedBadge(context)
-                    : actionButton(
-                        s.grantPermission,
-                        () => unawaited(
-                          ORRemote.openPermissionSettings(screen: false),
-                        ),
-                      ),
-              ),
-            ],
+          HostPermissionRows(
+            guide: true,
+            onReady: (ready) => setState(() => _hostReady = ready),
           ),
+          if (AWDLGuide.supported) ...[
+            const SizedBox(height: ORSpace.md),
+            _AWDLSetupRow(
+              onReady: (ready) => setState(() => _awdlReady = ready),
+            ),
+          ],
         ],
       ),
     );
+  }
+}
+
+/// The AirDrop helper's row in the setup dialog.
+class _AWDLSetupRow extends StatefulWidget {
+  const _AWDLSetupRow({required this.onReady});
+
+  final ValueChanged<bool> onReady;
+
+  @override
+  State<_AWDLSetupRow> createState() => _AWDLSetupRowState();
+}
+
+class _AWDLSetupRowState extends State<_AWDLSetupRow> {
+  bool? _ready;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final ready =
+          (await MacApp.preferences()).awdlHelper == MacAWDLHelper.ready;
+      if (!mounted) return;
+      setState(() => _ready = ready);
+      widget.onReady(ready);
+    } on Exception {
+      // The row stays hidden when the state cannot be read.
+      if (mounted) widget.onReady(true);
+    }
+  }
+
+  Future<void> _setUp() async {
+    setState(() => _busy = true);
+    await AWDLGuide.setUp(context);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ready = _ready;
+    if (ready == null) return const SizedBox.shrink();
+    final s = S.of(context);
+    return ORListGroup(
+      children: [
+        ORListRow(
+          icon: Icons.wifi_tethering_rounded,
+          title: s.macPauseAWDL,
+          subtitle: ready ? null : s.macAWDLNeedsSetup,
+          trailing: ready
+              ? _grantedBadge(context)
+              : ORButton(
+                  label: s.macAWDLSetup,
+                  variant: ORButtonVariant.secondary,
+                  size: ORButtonSize.small,
+                  onPressed: _busy ? null : () => unawaited(_setUp()),
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+const _installSpinner = SizedBox(
+  width: 18,
+  height: 18,
+  child: ORLoading(strokeWidth: 2),
+);
+
+/// Windows service and virtual display state for [HostPermissionRows].
+mixin _HostServiceRows<T extends StatefulWidget> on State<T> {
+  ({bool installed, bool running, bool virtualDisplay, bool needsUpdate})?
+  _service;
+
+  /// What is being installed ('service', 'vdd'), and what failed.
+  String? _installing;
+  final _failed = <String>{};
+
+  bool get serviceReady => switch (_service) {
+    final service? =>
+      service.installed && service.running && !service.needsUpdate,
+    null => false,
+  };
+
+  bool get serviceComplete => serviceReady && _service!.virtualDisplay;
+
+  Future<void> refreshService() async {
+    final service = await ORRemote.hostService();
+    if (mounted && service != _service) setState(() => _service = service);
+  }
+
+  Future<void> _install(String what) async {
+    if (_installing != null) return;
+    setState(() {
+      _installing = what;
+      _failed.remove(what);
+    });
+    final ok = await ORRemote.installHostService(virtualDisplay: what == 'vdd');
+    if (!mounted) return;
+    setState(() {
+      _installing = null;
+      if (!ok) _failed.add(what);
+    });
+    await refreshService();
+  }
+
+  List<Widget> serviceRows(BuildContext context) {
+    final service = _service;
+    if (service == null) return const [];
+    final s = S.of(context);
+    Widget trailing(
+      String what,
+      String label, {
+      required bool ready,
+    }) => ready
+        ? _grantedBadge(context)
+        : _installing == what
+        ? _installSpinner
+        : ORButton(
+            label: label,
+            variant: ORButtonVariant.secondary,
+            size: ORButtonSize.small,
+            onPressed: () => unawaited(_install(what)),
+          );
+    return [
+      ORListRow(
+        icon: Icons.lock_person_outlined,
+        title: s.secureDesktop,
+        subtitle: _failed.contains('service')
+            ? s.installFailed
+            : s.secureDesktopHint,
+        trailing: trailing(
+          'service',
+          service.needsUpdate ? s.updateNow : s.install,
+          ready: serviceReady,
+        ),
+      ),
+      ORListRow(
+        icon: Icons.add_to_queue_outlined,
+        title: s.virtualDisplayDriver,
+        subtitle: _failed.contains('vdd')
+            ? s.installFailed
+            : s.virtualDisplayDriverHint,
+        // The service above turns it on and off.
+        trailing: trailing(
+          'vdd',
+          s.install,
+          ready: service.virtualDisplay,
+        ),
+      ),
+    ];
   }
 }
 
@@ -404,7 +501,7 @@ class _HostPermissionBannerState extends State<HostPermissionBanner>
   _HostPermissionStatus? _granted;
   bool _dismissed = false;
 
-  bool get _enabled => MacPermissionGuide.supported;
+  bool get _enabled => _isMacOS && HostPermissionGuide.supported;
 
   @override
   void initState() {
@@ -511,25 +608,28 @@ class _HostPermissionBannerState extends State<HostPermissionBanner>
 /// Settings › 安全: macOS permissions and desktop host setup.
 /// Refreshes while shown.
 class HostPermissionRows extends StatefulWidget {
-  const HostPermissionRows({super.key});
+  const HostPermissionRows({super.key, this.guide = false, this.onReady});
+
+  /// Inside the setup dialog: no section header, and no Windows rows that
+  /// never need an action.
+  final bool guide;
+
+  /// Whether every row is granted or installed.
+  final ValueChanged<bool>? onReady;
 
   @override
   State<HostPermissionRows> createState() => _HostPermissionRowsState();
 }
 
 class _HostPermissionRowsState extends State<HostPermissionRows>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, _HostServiceRows<HostPermissionRows> {
   _HostPermissionStatus? _granted;
-  ({bool installed, bool running, bool virtualDisplay, bool needsUpdate})?
-  _service;
   String? _micSetupIssue;
   String? _micInstallError;
   bool _installingMic = false;
 
-  /// What is being installed ('service', 'vdd'), and what failed.
-  String? _installing;
-  final _failed = <String>{};
   Timer? _poll;
+  bool _ready = false;
 
   @override
   void initState() {
@@ -554,17 +654,23 @@ class _HostPermissionRowsState extends State<HostPermissionRows>
 
   Future<void> _refresh() async {
     final granted = await ORRemote.hostPermissions();
-    final service = await ORRemote.hostService();
+    await refreshService();
     final micSetupIssue = await ORRemote.hostMicrophoneSetupIssue();
-    if (mounted &&
-        (granted != _granted ||
-            service != _service ||
-            micSetupIssue != _micSetupIssue)) {
+    if (mounted && (granted != _granted || micSetupIssue != _micSetupIssue)) {
       setState(() {
         _granted = granted;
-        _service = service;
         _micSetupIssue = micSetupIssue;
       });
+    }
+    final ready =
+        granted.screen &&
+        granted.input &&
+        (!_isMacOS || granted.fullDisk) &&
+        (_service == null || serviceComplete) &&
+        !_micNeedsDriver(micSetupIssue);
+    if (mounted && ready != _ready) {
+      _ready = ready;
+      widget.onReady?.call(ready);
     }
   }
 
@@ -584,20 +690,6 @@ class _HostPermissionRowsState extends State<HostPermissionRows>
     });
   }
 
-  Future<void> _install(String what) async {
-    setState(() {
-      _installing = what;
-      _failed.remove(what);
-    });
-    final ok = await ORRemote.installHostService(virtualDisplay: what == 'vdd');
-    if (!mounted) return;
-    setState(() {
-      _installing = null;
-      if (!ok) _failed.add(what);
-    });
-    await _refresh();
-  }
-
   @override
   Widget build(BuildContext context) {
     final granted = _granted;
@@ -605,60 +697,58 @@ class _HostPermissionRowsState extends State<HostPermissionRows>
     final s = S.of(context);
     final micIssue = _micSetupIssue;
     final windowsMic = micIssue == 'windows-virtual-device-missing';
-    final micNeedsDriver = windowsMic || micIssue == 'no-virtual-device';
-    const spinner = SizedBox(
-      width: 18,
-      height: 18,
-      child: ORLoading(strokeWidth: 2),
+    final micNeedsDriver = _micNeedsDriver(micIssue);
+    final system = !widget.guide || !_isWindows;
+    // Every row uses the same button: the badge, not the color, tells what is
+    // left to do.
+    Widget button(String label, VoidCallback onPressed) => ORButton(
+      label: label,
+      variant: ORButtonVariant.secondary,
+      size: ORButtonSize.small,
+      onPressed: onPressed,
     );
-    Widget button(String label, VoidCallback onPressed, {bool primary = false}) =>
-        ORButton(
-          label: label,
-          variant: primary ? ORButtonVariant.primary : ORButtonVariant.secondary,
-          size: ORButtonSize.small,
-          onPressed: onPressed,
-        );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        ORSectionHeader(title: s.hostPermissions),
+        if (!widget.guide) ORSectionHeader(title: s.hostPermissions),
         ORListGroup(
           children: [
-            ORListRow(
-              icon: Icons.screen_share_outlined,
-              title: s.screenRecording,
-              subtitle: granted.screenPending
-                  ? s.reopenToApplyHint
-                  : s.screenRecordingHint,
-              trailing: granted.screen
-                  ? _grantedBadge(context)
-                  : granted.screenPending
-                  ? button(
-                      s.reopen,
-                      () => unawaited(ORRemote.relaunch()),
-                      primary: true,
-                    )
-                  : button(
-                      s.grantPermission,
-                      () => unawaited(
-                        ORRemote.openPermissionSettings(screen: true),
+            if (system)
+              ORListRow(
+                icon: Icons.screen_share_outlined,
+                title: s.screenRecording,
+                subtitle: granted.screenPending
+                    ? s.reopenToApplyHint
+                    : s.screenRecordingHint,
+                trailing: granted.screen
+                    ? _grantedBadge(context)
+                    : granted.screenPending
+                    ? button(
+                        s.reopen,
+                        () => unawaited(ORRemote.relaunch()),
+                      )
+                    : button(
+                        s.grantPermission,
+                        () => unawaited(
+                          ORRemote.openPermissionSettings(screen: true),
+                        ),
                       ),
-                    ),
-            ),
-            ORListRow(
-              icon: Icons.mouse_outlined,
-              title: s.accessibility,
-              subtitle: s.accessibilityHint,
-              trailing: granted.input
-                  ? _grantedBadge(context)
-                  : button(
-                      s.grantPermission,
-                      () => unawaited(
-                        ORRemote.openPermissionSettings(screen: false),
+              ),
+            if (system)
+              ORListRow(
+                icon: Icons.mouse_outlined,
+                title: s.accessibility,
+                subtitle: s.accessibilityHint,
+                trailing: granted.input
+                    ? _grantedBadge(context)
+                    : button(
+                        s.grantPermission,
+                        () => unawaited(
+                          ORRemote.openPermissionSettings(screen: false),
+                        ),
                       ),
-                    ),
-            ),
+              ),
             if (_isMacOS)
               ORListRow(
                 icon: Icons.folder_outlined,
@@ -673,42 +763,7 @@ class _HostPermissionRowsState extends State<HostPermissionRows>
                         ),
                       ),
               ),
-            if (_service case final service?) ...[
-              ORListRow(
-                icon: Icons.lock_person_outlined,
-                title: s.secureDesktop,
-                subtitle: _failed.contains('service')
-                    ? s.installFailed
-                    : s.secureDesktopHint,
-                trailing:
-                    service.installed && service.running && !service.needsUpdate
-                    ? _grantedBadge(context)
-                    : _installing == 'service'
-                    ? spinner
-                    : button(
-                        service.needsUpdate ? s.updateNow : s.install,
-                        () => unawaited(_install('service')),
-                        primary: true,
-                      ),
-              ),
-              ORListRow(
-                icon: Icons.add_to_queue_outlined,
-                title: s.virtualDisplayDriver,
-                subtitle: _failed.contains('vdd')
-                    ? s.installFailed
-                    : s.virtualDisplayDriverHint,
-                // The service turns it on and off: install that first.
-                trailing: service.virtualDisplay
-                    ? _grantedBadge(context)
-                    : _installing == 'vdd'
-                    ? spinner
-                    : button(
-                        s.install,
-                        () => unawaited(_install('vdd')),
-                        primary: service.installed && service.running,
-                      ),
-              ),
-            ],
+            ...serviceRows(context),
             if (micIssue != null)
               ORListRow(
                 icon: Icons.mic_outlined,
@@ -719,12 +774,11 @@ class _HostPermissionRowsState extends State<HostPermissionRows>
                     ? (windowsMic ? s.micWindowsSetupHint : s.micSetupHint)
                     : s.microphoneError(_micInstallError ?? micIssue),
                 trailing: _installingMic
-                    ? spinner
+                    ? _installSpinner
                     : micNeedsDriver
                     ? button(
                         s.install,
                         () => unawaited(_installMicrophone()),
-                        primary: true,
                       )
                     : null,
               ),

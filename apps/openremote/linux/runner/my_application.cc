@@ -38,7 +38,7 @@ static void my_application_activate(GApplication* application) {
     or_log::asleep.store((event->new_window_state & GDK_WINDOW_STATE_ICONIFIED) != 0);
     return FALSE;
   }), nullptr);
-  gtk_window_set_default_size(window, 1120, 700);
+  gtk_window_set_default_size(window, 844, 574);
   gtk_widget_set_size_request(GTK_WIDGET(window), 720, 440);
   // A zero-height title widget opts in to GTK client-side resize borders
   // without a second header. The compositor still owns tiling and resizing.

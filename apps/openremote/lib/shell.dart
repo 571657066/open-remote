@@ -163,14 +163,10 @@ class _AppShellState extends State<AppShell> {
     });
   }
 
-  Future<void> _runMacLoginGuides() async {
-    if (AWDLGuide.supported) {
-      await AWDLGuide.onLogin(context);
-      if (!mounted) return;
-    }
-    if (MacPermissionGuide.supported) {
-      await MacPermissionGuide.onLogin(context);
-    }
+  Future<void> _runLoginGuides() async {
+    // The setup dialog already includes the AirDrop helper.
+    if (await HostPermissionGuide.onLogin(context) || !mounted) return;
+    await AWDLGuide.onLogin(context);
   }
 
   void _syncBrightness(BuildContext context) {
@@ -187,7 +183,7 @@ class _AppShellState extends State<AppShell> {
     final s = S.of(context);
     final g = AppScope.of(context);
     if (!_checkedAWDL &&
-        (AWDLGuide.supported || MacPermissionGuide.supported) &&
+        (AWDLGuide.supported || HostPermissionGuide.supported) &&
         g.loggedIn &&
         ModalRoute.isCurrentOf(context) == true) {
       _checkedAWDL = true;
@@ -197,7 +193,7 @@ class _AppShellState extends State<AppShell> {
           _checkedAWDL = false;
           return;
         }
-        unawaited(_runMacLoginGuides());
+        unawaited(_runLoginGuides());
       });
     }
     final awdlNotice = g.incomingAWDLNotice;

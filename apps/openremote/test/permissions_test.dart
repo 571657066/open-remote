@@ -17,7 +17,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets(
-    'MacPermissionGuide prompts once on missing Full Disk Access and banner opens fullDisk pane',
+    'HostPermissionGuide prompts once on missing Full Disk Access and banner opens fullDisk pane',
     (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -44,6 +44,17 @@ void main() {
         return null;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(_remoteChannel, null));
+      const macApp = MethodChannel('openremote/macos_app');
+      messenger.setMockMethodCallHandler(
+        macApp,
+        (_) async => {
+          'closeAction': 'hide',
+          'wakeMode': 'system',
+          'loginStatus': 'disabled',
+          'awdlHelper': 'ready',
+        },
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(macApp, null));
 
       late BuildContext rootContext;
       await tester.pumpWidget(
@@ -74,7 +85,7 @@ void main() {
       expect(find.text('完全磁盘访问权限'), findsOneWidget);
 
       // First login triggers unified checklist modal once.
-      final firstRun = MacPermissionGuide.onLogin(rootContext);
+      final firstRun = HostPermissionGuide.onLogin(rootContext);
       await tester.pumpAndSettle();
       expect(find.text('开启被控权限'), findsOneWidget);
 
@@ -88,7 +99,7 @@ void main() {
       await tester.pumpAndSettle();
       await firstRun;
 
-      await MacPermissionGuide.onLogin(rootContext);
+      await HostPermissionGuide.onLogin(rootContext);
       await tester.pumpAndSettle();
       expect(find.text('开启被控权限'), findsNothing);
 
@@ -105,4 +116,96 @@ void main() {
       expect(find.textContaining('未开启被控权限'), findsNothing);
     },
   );
+
+  testWidgets('Windows offers the service once and installs from the dialog', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    SharedPreferences.setMockInitialValues({});
+    var installed = false, vdd = false, mic = false, approve = false;
+    final installs = <bool>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_remoteChannel, (call) async {
+      switch (call.method) {
+        case 'hostPermissions':
+          return {
+            'screen': true,
+            'input': true,
+            'fullDisk': true,
+            'screenPending': false,
+          };
+        case 'hostService':
+          return {
+            'supported': true,
+            'installed': installed,
+            'running': installed,
+            'needsUpdate': false,
+            'virtualDisplay': vdd,
+          };
+        case 'hostMicrophoneSetupIssue':
+          return mic ? null : 'windows-virtual-device-missing';
+        case 'installHostMicrophone':
+          mic = true;
+          return null;
+        case 'installHostService':
+          final display = (call.arguments as Map)['virtualDisplay'] == true;
+          installs.add(display);
+          if (approve) display ? vdd = true : installed = true;
+          return approve;
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(_remoteChannel, null));
+
+    late BuildContext rootContext;
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        supportedLocales: const [Locale('zh'), Locale('en')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        theme: ORTheme.build(brightness: Brightness.dark),
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) {
+              rootContext = ctx;
+              return const HostPermissionBanner();
+            },
+          ),
+        ),
+      ),
+    );
+    final first = HostPermissionGuide.onLogin(rootContext);
+    await tester.pumpAndSettle();
+    expect(find.text('开启被控权限'), findsOneWidget);
+    // Opening the dialog must not install anything by itself.
+    expect(installs, isEmpty);
+
+    // Declining the Windows prompt is reported and can be retried.
+    await tester.tap(find.text('安装').first);
+    await tester.pumpAndSettle();
+    expect(installs, [false]);
+    expect(find.textContaining('已取消或失败'), findsOneWidget);
+    approve = true;
+    await tester.tap(find.text('安装').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('安装').first);
+    await tester.pumpAndSettle();
+    expect(installs, [false, false, true]);
+    // The remote microphone is offered in the same dialog.
+    expect(find.text('远程麦克风'), findsOneWidget);
+    await tester.ensureVisible(find.text('安装'));
+    await tester.tap(find.text('安装'));
+    await tester.pumpAndSettle();
+    expect(mic, isTrue);
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    await first;
+
+    // Asked once, even if the service is removed later.
+    installed = false;
+    await HostPermissionGuide.onLogin(rootContext);
+    await tester.pumpAndSettle();
+    expect(find.text('开启被控权限'), findsNothing);
+    debugDefaultTargetPlatformOverride = null;
+  });
 }

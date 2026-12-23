@@ -12,9 +12,12 @@ class MainFlutterWindow: NSWindow {
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
     self.contentViewController = flutterViewController
-    // 960 x 640, shrunk to fit the screen, centred.
+    // Drop the system title bar first: doing it later cuts its height off the
+    // window size set here.
+    self.styleMask.insert(.fullSizeContentView)
+    // 844 x 574, shrunk to fit the screen, centred.
     let visible = (self.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-    let size = NSSize(width: min(960, visible.width - 40), height: min(640, visible.height - 24))
+    let size = NSSize(width: min(844, visible.width - 40), height: min(574, visible.height - 24))
     self.setFrame(
       NSRect(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2, width: size.width, height: size.height),
       display: true)

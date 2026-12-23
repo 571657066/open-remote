@@ -81,6 +81,60 @@ abstract final class AWDLGuide {
   static Future<void> beforeSession(BuildContext context) =>
       _show(context, first: false);
 
+  /// Whether pausing AirDrop is wanted but its helper is not set up.
+  static Future<bool> needsSetup() async {
+    if (!supported) return false;
+    final prefs = await MacApp.preferences();
+    return prefs.pauseAWDL && prefs.awdlHelper != MacAWDLHelper.ready;
+  }
+
+  /// The setup dialog offered the helper: keep only the reminder that appears
+  /// before a session.
+  static Future<void> markOffered() async {
+    if (!supported) return;
+    final store = await SharedPreferences.getInstance();
+    if (store.getString(_key) == null) await store.setString(_key, _reminder);
+  }
+
+  /// Explains the effects, then asks macOS for approval. Returns whether the
+  /// helper is ready.
+  static Future<bool> setUp(BuildContext context) async {
+    final s = S.of(context);
+    try {
+      if (await _ask(context, s, s.macAWDLGuideHint) != true) return false;
+      final result = await MacApp.setPauseAWDL(true, s.macAWDLAuthorization);
+      return result.awdlHelper == MacAWDLHelper.ready;
+    } on Exception {
+      if (context.mounted) showOUToast(context, s.macSettingsFailed);
+      return false;
+    }
+  }
+
+  static Future<bool?> _ask(BuildContext context, S s, String hint) =>
+      showOUDialog<bool>(
+        context,
+        barrierDismissible: false,
+        builder: (ctx) => ORDialog(
+          title: s.macAWDLLocalRisk,
+          showClose: false,
+          actions: [
+            ORButton(
+              label: s.macAWDLNotNow,
+              variant: ORButtonVariant.secondary,
+              onPressed: () => Navigator.pop(ctx, false),
+            ),
+            ORButton(
+              label: s.macEnableAWDL,
+              onPressed: () => Navigator.pop(ctx, true),
+            ),
+          ],
+          child: Text(
+            [s.macAWDLAuthorization, s.macAWDLEffects, hint].join('\n\n'),
+            style: ctx.or.text.body,
+          ),
+        ),
+      );
+
   static Future<void> _show(BuildContext context, {required bool first}) {
     if (!supported) return Future.value();
     return _active ??= _offer(context, first: first).whenComplete(() {
@@ -104,32 +158,10 @@ abstract final class AWDLGuide {
         return;
       }
       if (!context.mounted) return;
-      final choice = showOUDialog<bool>(
+      final choice = _ask(
         context,
-        barrierDismissible: false,
-        builder: (ctx) => ORDialog(
-          title: s.macAWDLLocalRisk,
-          showClose: false,
-          actions: [
-            ORButton(
-              label: s.macAWDLNotNow,
-              variant: ORButtonVariant.secondary,
-              onPressed: () => Navigator.pop(ctx, false),
-            ),
-            ORButton(
-              label: s.macEnableAWDL,
-              onPressed: () => Navigator.pop(ctx, true),
-            ),
-          ],
-          child: Text(
-            [
-              s.macAWDLAuthorization,
-              s.macAWDLEffects,
-              first ? s.macAWDLFirstHint : s.macAWDLGuideHint,
-            ].join('\n\n'),
-            style: ctx.or.text.body,
-          ),
-        ),
+        s,
+        first ? s.macAWDLFirstHint : s.macAWDLGuideHint,
       );
       // Consume the appearance immediately, including an app quit mid-dialog.
       await store.setString(_key, first ? _reminder : _done);
