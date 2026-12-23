@@ -235,7 +235,7 @@ bool requestSessionVideoFormat({
   return true;
 }
 
-void showAdaptationNotice(BuildContext context, Map<String, Object?> event, {VoidCallback? onInserted}) {
+void showAdaptationNotice(BuildContext context, Map<String, Object?> event) {
   if (event['adaptationNotice'] != true || !context.mounted) return;
   final overlay = Overlay.maybeOf(context);
   final height = event['height'];
@@ -265,7 +265,6 @@ void showAdaptationNotice(BuildContext context, Map<String, Object?> event, {Voi
     ),
   );
   overlay.insert(entry);
-  onInserted?.call();
   Future<void>.delayed(const Duration(seconds: 3), () {
     entry.remove();
     entry.dispose();
