@@ -24,6 +24,7 @@ void main() {
       }
       expect(texts['OpenRemote'], contains('GNU GENERAL PUBLIC LICENSE'));
       expect(texts['OpenRemote'], contains('Version 3, 29 June 2007'));
+      expect(texts['OpenRemote'], contains('GPL-3.0-only'));
       expect(texts['OpenRemote'], contains('GPLv3 section 7(b)'));
       expect(texts['OpenRemote'], contains(attributionCopyright));
       expect(texts['AirHand'], contains('sqlpxc'));
@@ -74,10 +75,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(attributionPhrase), findsOneWidget);
         expect(find.textContaining('HarmonyOS Sans'), findsNothing);
+        expect(find.text(phone ? 'GPLv3' : '·  GPLv3'), findsOneWidget);
+        expect(find.textContaining('GPL-3.0-only'), findsNothing);
         if (phone) {
           expect(find.text(attributionCopyright), findsOneWidget);
           expect(find.text(sourceUrl), findsOneWidget);
-          expect(find.text('GPL-3.0-only'), findsOneWidget);
         } else {
           expect(
             find.widgetWithText(ORButton, 'Licenses and credits'),
@@ -90,10 +92,10 @@ void main() {
         await tester.pump(const Duration(milliseconds: 550));
         final page = find.byType(LicensePage);
         expect(page, findsOneWidget);
-        expect(
-          tester.widget<LicensePage>(page).applicationLegalese,
-          contains('Uses HarmonyOS Sans fonts'),
-        );
+        final header = tester.widget<LicensePage>(page).applicationLegalese;
+        expect(header, contains('\nGPLv3\n'));
+        expect(header, isNot(contains('GPL-3.0-only')));
+        expect(header, contains('Uses HarmonyOS Sans fonts'));
         final bar = find.descendant(of: page, matching: find.byType(AppBar));
         expect(tester.getSize(bar).height, phone ? ORHeaderSize.compact : 56);
         expect(Theme.of(tester.element(bar)).appBarTheme.centerTitle, isTrue);

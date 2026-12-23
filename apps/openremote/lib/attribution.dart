@@ -11,6 +11,7 @@ import 'package:openremote_ui/openremote_ui.dart';
 
 import 'strings.dart';
 
+const licenseDisplayName = 'GPLv3';
 const attributionPhrase = 'Powered by OpenRemote';
 const attributionCopyright = 'Copyright (c) 2026 pepedd864';
 const sourceUrl = 'https://github.com/pepedd864/open-remote';
@@ -141,7 +142,7 @@ class _Licenses extends StatelessWidget {
         applicationName: 'OpenRemote',
         applicationIcon: const ORBrandMark(size: 48),
         applicationLegalese:
-            '$attributionCopyright\nGPL-3.0-only\n$sourceUrl\n\n${S.of(context).fontNotice}',
+            '$attributionCopyright\n$licenseDisplayName\n$sourceUrl\n\n${S.of(context).fontNotice}',
       ),
     );
   }
