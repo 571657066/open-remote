@@ -89,6 +89,8 @@ jobs:
       - name: Analyze the client
         working-directory: apps/openremote
         run: flutter analyze --no-pub
+      - name: Test Dart and Flutter packages
+        run: ./scripts/test-packages.sh
       - name: Run client tests when present
         if: hashFiles('apps/openremote/test/**/*_test.dart') != ''
         working-directory: apps/openremote

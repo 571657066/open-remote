@@ -273,7 +273,7 @@ flutter run -d macos
 
 **Windows x64** 的远控会话依赖独立的 Go 传输程序。在 Windows 上先从仓库根目录运行 `go build -o .build/open-remote-windows.exe ./cmd/open-remote`，再进入 `apps/openremote` 运行 `flutter run -d windows`。
 
-Windows 和 Linux 的 FFmpeg SDK、移动端核心库、网页构建和测试环境详见[分平台构建指南](docs/BUILD.zh-CN.md)。准备好字体与依赖后，在仓库根目录运行 `go test ./...`，在 `apps/openremote` 运行 `flutter test --no-pub`。
+Windows 和 Linux 的 FFmpeg SDK、移动端核心库、网页构建和测试环境详见[分平台构建指南](docs/BUILD.zh-CN.md)。准备好字体与依赖后，在仓库根目录运行 `go test ./...` 和 `./scripts/test-packages.sh`，再到 `apps/openremote` 运行 `flutter test --no-pub`。
 
 ## 参与贡献
 

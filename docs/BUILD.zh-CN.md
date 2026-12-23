@@ -86,5 +86,6 @@ go run ./cmd/open-remote signal -account-dir .build/accounts -flutter-web-dir "$
 ```bash
 unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
 go test ./...
+./scripts/test-packages.sh
 (cd apps/openremote && flutter test --no-pub)
 ```

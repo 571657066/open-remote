@@ -86,5 +86,6 @@ Run the public tests with no HTTP proxy for loopback connections. No account, ex
 ```bash
 unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
 go test ./...
+./scripts/test-packages.sh
 (cd apps/openremote && flutter test --no-pub)
 ```
