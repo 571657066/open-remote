@@ -120,7 +120,7 @@ void RemoteChannel::Handle(const flutter::MethodCall<EncodableValue>& call,
 
   if (method == "hostService") {
     // The OpenRemote service (lock screen, sign-in screen, UAC prompts).
-    bool installed = false, running = false, needs_update = false;
+    bool installed = false, running = false, needs_update = false, path_changed = false;
     if (SC_HANDLE manager = ::OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT)) {
       if (SC_HANDLE service = ::OpenServiceW(manager, L"OpenRemote", SERVICE_QUERY_STATUS)) {
         installed = true;
@@ -148,6 +148,7 @@ void RemoteChannel::Handle(const flutter::MethodCall<EncodableValue>& call,
             const bool matches = valid && !helper.empty() &&
                 ::CompareStringOrdinal(service_args[count == 4 ? 3 : 0], -1,
                                        helper.c_str(), -1, TRUE) == CSTR_EQUAL;
+            path_changed = valid && !helper.empty() && !matches;
             needs_update = !display_name_matches || !matches;
             if (!needs_update && count == 4) {
               WIN32_FILE_ATTRIBUTE_DATA installed_file{}, local{};
@@ -168,6 +169,7 @@ void RemoteChannel::Handle(const flutter::MethodCall<EncodableValue>& call,
                                                 {V("installed"), EncodableValue(installed)},
                                                 {V("running"), EncodableValue(running)},
                                                 {V("needsUpdate"), EncodableValue(needs_update)},
+                                                {V("pathChanged"), EncodableValue(path_changed)},
                                                 {V("virtualDisplay"), EncodableValue(virtual_display::Installed())}}));
     return;
   }
@@ -175,7 +177,7 @@ void RemoteChannel::Handle(const flutter::MethodCall<EncodableValue>& call,
     // `open-remote service install` elevated (Windows asks for approval).
     const std::wstring helper = HelperPath();
     if (helper.empty()) {
-      result->Success(EncodableValue(false));
+      result->Error("helper_missing");
       return;
     }
     SHELLEXECUTEINFOW info{sizeof(info)};
@@ -187,17 +189,34 @@ void RemoteChannel::Handle(const flutter::MethodCall<EncodableValue>& call,
                             : (uninstall ? L"service uninstall" : L"service install");
     info.nShow = SW_HIDE;
     if (!::ShellExecuteExW(&info) || !info.hProcess) {
-      result->Success(EncodableValue(false));
+      const DWORD error = ::GetLastError();
+      result->Error(error == ERROR_CANCELLED ? "cancelled" :
+                    error == ERROR_ACCESS_DENIED ? "access_denied" : "launch_failed",
+                    std::to_string(error));
       return;
     }
     auto shared = std::shared_ptr<flutter::MethodResult<EncodableValue>>(std::move(result));
     HANDLE process = info.hProcess;
     std::thread([process, shared] {
-      ::WaitForSingleObject(process, 300000);
+      const DWORD wait = ::WaitForSingleObject(process, 300000);
       DWORD code = 1;
-      ::GetExitCodeProcess(process, &code);
+      const bool finished = wait == WAIT_OBJECT_0 && ::GetExitCodeProcess(process, &code);
       ::CloseHandle(process);
-      OnMain([shared, code] { shared->Success(EncodableValue(code == 0)); });
+      OnMain([shared, wait, finished, code] {
+        if (!finished) {
+          shared->Error(wait == WAIT_TIMEOUT ? "timeout" : "status_failed");
+          return;
+        }
+        // See winsvc.InstallExitCode.
+        switch (code) {
+          case 0: shared->Success(EncodableValue(true)); break;
+          case 10: shared->Error("vdd_conflict"); break;
+          case 11: shared->Error("cancelled"); break;
+          case 12: shared->Error("access_denied"); break;
+          case 13: shared->Error("files_missing"); break;
+          default: shared->Error("install_failed", std::to_string(code)); break;
+        }
+      });
     }).detach();
     return;
   }
