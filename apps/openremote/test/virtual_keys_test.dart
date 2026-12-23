@@ -355,6 +355,91 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('portrait settings use a full-width sheet clear of the key', (
+    tester,
+  ) async {
+    const remote = MethodChannel('openremote_native/remote');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      remote,
+      (call) async => call.method == 'viewerStart'
+          ? {'id': 'portrait-keys', 'textureId': 1}
+          : null,
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(remote, null));
+    SharedPreferences.setMockInitialValues({});
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ORTheme.build(brightness: Brightness.dark),
+        home: const PhoneSessionPage(
+          deviceName: 'Keys PC',
+          landscape: false,
+          remote: RemoteTarget(
+            server: 'https://remote.example.com',
+            token: 'test',
+            source: 'source',
+            target: 'portrait-target',
+            platform: 'windows',
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    for (final event in [
+      {'kind': 'accepted', 'mode': 'control'},
+      {'kind': 'video-size', 'width': 1920, 'height': 1080},
+    ]) {
+      await messenger.handlePlatformMessage(
+        remote.name,
+        const StandardMethodCodec().encodeMethodCall(
+          MethodCall('viewerEvent', {'id': 'portrait-keys', 'event': event}),
+        ),
+        (_) {},
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder target) async {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.byKey(const ValueKey('vk-pill')));
+    await tap(find.byKey(const ValueKey('vk-edit-current')));
+    await tap(find.byKey(const ValueKey('vk-add')));
+    final palette = find.byKey(const ValueKey('add'));
+    expect(tester.getSize(palette.last).width, greaterThan(350));
+    // The key picker replaces the sheet instead of stacking on it.
+    await tap(find.byKey(const ValueKey('vk-palette-key')));
+    expect(palette, findsNothing);
+    await tap(find.text('F'));
+    final size = find.byKey(const ValueKey('vk-size'));
+    final added = find.byWidgetPredicate(
+      (w) => w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith('vk-edit-c') &&
+          w.key != const ValueKey('vk-edit-cursor'),
+    );
+    if (size.evaluate().isEmpty) await tap(added);
+    // A key in the middle keeps clear of the sheet below it.
+    expect(
+      tester.getRect(added).bottom,
+      lessThan(tester.getRect(find.text('Trigger')).top - 80),
+    );
+    // Moved low, the sheet opens above it.
+    await tester.drag(added, const Offset(0, 200));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(size).bottom,
+      lessThan(tester.getRect(added).top),
+    );
+    debugDefaultTargetPlatformOverride = null;
+  });
+
   testWidgets('the toolbar hides from its own button and comes back', (
     tester,
   ) async {

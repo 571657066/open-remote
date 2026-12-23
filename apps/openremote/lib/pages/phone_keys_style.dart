@@ -299,6 +299,7 @@ class _VKPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _VKGlass(
     child: Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
@@ -323,7 +324,9 @@ class _VKPanel extends StatelessWidget {
             ],
           ),
         ),
-        Expanded(
+        // As tall as its content in the portrait sheet; the side panel's tight
+        // height still fills.
+        Flexible(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
             child: Column(

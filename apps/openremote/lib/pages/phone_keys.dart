@@ -558,16 +558,17 @@ class _VKQuickMenu extends StatelessWidget {
 
 /// Small picture of a layout, for the library cards.
 class _VKThumbnail extends StatelessWidget {
-  const _VKThumbnail(this.layout);
+  const _VKThumbnail(this.layout, {required this.portrait});
   final VKLayout layout;
+  final bool portrait;
 
   @override
   Widget build(BuildContext context) => AspectRatio(
-    aspectRatio: 2.1,
+    aspectRatio: portrait ? 0.62 : 2.1,
     child: LayoutBuilder(
       builder: (context, box) {
-        // A 780-wide phone screen, shrunk to the card.
-        final k = box.maxWidth / 780;
+        // A phone screen, 780 or 390 wide, shrunk to the card.
+        final k = box.maxWidth / (portrait ? 390 : 780);
         return DecoratedBox(
           decoration: BoxDecoration(
             color: Colors.black.withValues(alpha: 0.35),
@@ -575,7 +576,7 @@ class _VKThumbnail extends StatelessWidget {
           ),
           child: Stack(
             children: [
-              for (final c in layout.controls)
+              for (final c in layout.resolved(portrait: portrait).controls)
                 if (c.type != VKType.handle)
                   Positioned(
                     left: (c.cx * box.maxWidth - c.width * k / 2).clamp(
@@ -731,6 +732,9 @@ class _VKLibraryPageState extends State<_VKLibraryPage> {
     final current = session._vkLayout(s).id;
     final layouts = [...session._vkLibrary.layouts, ...session._vkBuiltIns(s)];
 
+    // Cards picture the arrangement the phone shows right now.
+    final portrait = !session._landscapeNow;
+
     Widget card(VKLayout layout) {
       final selected = layout.id == current;
       return Material(
@@ -754,7 +758,7 @@ class _VKLibraryPageState extends State<_VKLibraryPage> {
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.only(right: 6),
-                    child: Center(child: _VKThumbnail(layout)),
+                    child: Center(child: _VKThumbnail(layout, portrait: portrait)),
                   ),
                 ),
                 Row(
@@ -876,7 +880,7 @@ class _VKLibraryPageState extends State<_VKLibraryPage> {
                 maxCrossAxisExtent: 220,
                 mainAxisSpacing: ORSpace.md,
                 crossAxisSpacing: ORSpace.md,
-                childAspectRatio: 1.35,
+                childAspectRatio: portrait ? 0.72 : 1.35,
                 children: [for (final layout in layouts) card(layout)],
               ),
             ),

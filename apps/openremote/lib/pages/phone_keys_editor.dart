@@ -25,6 +25,9 @@ class _VKEditor {
   /// Where the side panel last showed, so it slides out on the same side.
   bool panelOnLeft = false;
 
+  /// Portrait: the sheet opens at the top while a low control is selected.
+  bool panelOnTop = false;
+
   /// A size slider drag is in progress (one undo step per drag).
   bool sliding = false;
 
@@ -335,6 +338,11 @@ extension _VirtualKeysEditor on _PhoneSessionPageState {
     // Narrow (portrait) screens get icon buttons in the top bar.
     final compact = area.width < 560;
     final top = pad.top + ORSpace.xs;
+    final panelTop = top + barHeight + ORSpace.xs;
+    final sheetHeight = math.min(
+      340.0,
+      math.max(0.0, (area.bottom - panelTop) * 0.6),
+    );
 
     Widget editable(VKControl control) {
       final origin = _vkOrigin(control, area);
@@ -487,14 +495,21 @@ extension _VirtualKeysEditor on _PhoneSessionPageState {
           ),
         );
       }
-      // Quick actions above the selection.
+      // Quick actions above the selection, or below it when the portrait sheet
+      // at the top would cover them.
+      final above = math.max(top + barHeight + 4, origin.dy - 46);
+      final covered =
+          compact &&
+          editor.panel == 'inspect' &&
+          selection.cy > 0.5 &&
+          above < panelTop + sheetHeight;
       children.add(
         Positioned(
           left: origin.dx.clamp(
             area.left,
             math.max(area.left, area.right - 130),
           ),
-          top: math.max(top + barHeight + 4, origin.dy - 46),
+          top: covered ? origin.dy + selection.height + 16 : above,
           child: _VKBar(
             children: [
               if (selection.type == VKType.key ||
@@ -560,18 +575,37 @@ extension _VirtualKeysEditor on _PhoneSessionPageState {
                     child: Row(
                       children: [
                         Flexible(
-                          child: Text(
-                            layout.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: context.or.text.bodyStrong.copyWith(
-                              color: state.pressed
-                                  ? _Glass.secondary
-                                  : Colors.white,
-                            ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                layout.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: context.or.text.bodyStrong.copyWith(
+                                  color: state.pressed
+                                      ? _Glass.secondary
+                                      : Colors.white,
+                                  height: compact ? 1.15 : null,
+                                ),
+                              ),
+                              // Narrow bars stack the tag under the name.
+                              if (compact)
+                                Text(
+                                  key: const ValueKey('vk-orientation'),
+                                  s.vkOrientation(portrait: editor.portrait),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: context.or.text.caption.copyWith(
+                                    color: _Glass.secondary,
+                                    fontSize: 11,
+                                    height: 1.15,
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
-                        // Narrow bars keep the room for the name.
                         if (!compact) ...[
                           const SizedBox(width: 5),
                           Icon(
@@ -579,27 +613,27 @@ extension _VirtualKeysEditor on _PhoneSessionPageState {
                             size: 14,
                             color: _Glass.tertiary,
                           ),
-                        ],
-                        const SizedBox(width: 8),
-                        // Which orientation's arrangement is being edited.
-                        Container(
-                          key: const ValueKey('vk-orientation'),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(ORRadius.pill),
-                          ),
-                          child: Text(
-                            s.vkOrientation(portrait: editor.portrait),
-                            style: context.or.text.caption.copyWith(
-                              color: _Glass.secondary,
-                              fontSize: 11,
+                          const SizedBox(width: 8),
+                          // Which orientation's arrangement is being edited.
+                          Container(
+                            key: const ValueKey('vk-orientation'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(ORRadius.pill),
+                            ),
+                            child: Text(
+                              s.vkOrientation(portrait: editor.portrait),
+                              style: context.or.text.caption.copyWith(
+                                color: _Glass.secondary,
+                                fontSize: 11,
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                         if (editor.dirty) ...[
                           const SizedBox(width: 8),
                           Tooltip(
@@ -676,32 +710,54 @@ extension _VirtualKeysEditor on _PhoneSessionPageState {
     );
 
     // Side panel: slides in from its side and back out.
+    // Narrow (portrait) screens get a full-width sheet at the end away from the
+    // selected control, and it steps aside for the key picker.
     final showPanel =
-        editor.panel == 'add' ||
-        (editor.panel == 'inspect' && selection != null);
+        (editor.panel == 'add' ||
+            (editor.panel == 'inspect' && selection != null)) &&
+        !(compact && editor.picker != null);
     if (showPanel) {
-      editor.panelOnLeft = panelOnLeft && editor.panel != 'add';
+      editor
+        ..panelOnLeft = panelOnLeft && editor.panel != 'add'
+        // Stay put during a drag so the sheet never jumps under the finger.
+        ..panelOnTop = editor.dragPointer != null
+            ? editor.panelOnTop
+            : editor.panel != 'add' && selection!.cy > 0.5;
     }
     final onLeft = editor.panelOnLeft;
+    final onTop = editor.panelOnTop;
+    Widget place(Widget panel) => compact
+        ? Align(
+            key: panel.key,
+            alignment: onTop ? Alignment.topCenter : Alignment.bottomCenter,
+            child: panel,
+          )
+        : panel;
     children.add(
       Positioned(
-        top: top + barHeight + ORSpace.xs,
-        bottom: ORSpace.sm,
-        left: onLeft ? area.left + ORSpace.sm : null,
-        right: onLeft
+        top: !compact || onTop ? panelTop : null,
+        bottom: compact && onTop ? null : ORSpace.sm,
+        height: compact ? sheetHeight : null,
+        left: compact || onLeft ? area.left + ORSpace.sm : null,
+        right: !compact && onLeft
             ? null
             : MediaQuery.sizeOf(context).width - area.right + ORSpace.sm,
-        width: panelWidth,
+        width: compact ? null : panelWidth,
         child: _switcher(
-          from: Offset(onLeft ? -0.25 : 0.25, 0),
+          from: compact
+              ? Offset(0, onTop ? -0.25 : 0.25)
+              : Offset(onLeft ? -0.25 : 0.25, 0),
           child: !showPanel
               ? const SizedBox.shrink()
-              : editor.panel == 'add'
-              ? _VKPalette(key: const ValueKey('add'), session: this)
-              : _VKInspector(
-                  key: const ValueKey('inspect'),
-                  session: this,
-                  control: selection!,
+              : place(
+                  editor.panel == 'add'
+                      ? _VKPalette(key: const ValueKey('add'), session: this)
+                      : _VKInspector(
+                          key: const ValueKey('inspect'),
+                          session: this,
+                          control: selection!,
+                          compact: compact,
+                        ),
                 ),
         ),
       ),
@@ -809,7 +865,9 @@ class _VKPalette extends StatelessWidget {
         ),
         LayoutBuilder(
           builder: (context, box) {
-            final size = (box.maxWidth - 16) / 3;
+            // Side panel: three across. Portrait sheet: four.
+            final columns = box.maxWidth > 300 ? 4 : 3;
+            final size = (box.maxWidth - 8 * (columns - 1)) / columns;
             return Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -843,9 +901,18 @@ class _VKPalette extends StatelessWidget {
 
 /// Side panel with the selected control's settings.
 class _VKInspector extends StatelessWidget {
-  const _VKInspector({super.key, required this.session, required this.control});
+  const _VKInspector({
+    super.key,
+    required this.session,
+    required this.control,
+    required this.compact,
+  });
   final _PhoneSessionPageState session;
   final VKControl control;
+
+  /// Portrait sheet: duplicate and delete stay in the quick actions beside
+  /// the control, so the sheet is short enough not to cover it.
+  final bool compact;
 
   void _edit(VKControl next, {bool checkpoint = true}) =>
       session._vkChange((e) {
@@ -969,7 +1036,7 @@ class _VKInspector extends StatelessWidget {
               style: t.caption.copyWith(color: _Glass.secondary),
             ),
           ),
-        if (control.type.deletable) ...[
+        if (control.type.deletable && !compact) ...[
           const SizedBox(height: ORSpace.md),
           _VKGroup([
             _VKRow(
