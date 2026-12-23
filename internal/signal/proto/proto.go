@@ -96,7 +96,7 @@ func DirectOnly(accepted Message) bool {
 const DirectOnlyFailure = "无法建立直连，且服务器没有开启中转。请换个网络，或让两台设备连到同一个局域网后重试"
 
 // OnlyLoopbackTURN reports whether every URL is a TURN endpoint on 127.0.0.1
-// with an explicit port. An empty list is valid for isolated local experiments.
+// with an explicit port. An empty list is valid for a local session without TURN.
 func OnlyLoopbackTURN(servers []ICEServer) bool {
 	for _, server := range servers {
 		for _, raw := range server.URLs {

@@ -63,7 +63,7 @@ type StreamHealth struct {
 }
 
 // HostEnvironment describes the host machine, build, and active network
-// interface for diagnostics and benchmark environment fingerprinting.
+// interface for session diagnostics.
 // Every field is optional so older hosts remain fully compatible.
 type HostEnvironment struct {
 	OS               string `json:"os,omitempty"`
