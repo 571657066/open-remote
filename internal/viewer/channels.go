@@ -30,7 +30,7 @@ func (s *viewerSession) handleChannel(peer *webrtc.PeerConnection, dc *webrtc.Da
 		dc.Label() != hostio.FECChannel &&
 		dc.Label() != "quality-v1" && dc.Label() != "display-v1" && dc.Label() != hostio.MultiScreenChannel &&
 		dc.Label() != hostio.WindowChannel &&
-		!(s.allowProbe && dc.Label() == "route-v1") && !(dc.Label() == "file-v1" && s.accepted.Files) {
+		!(dc.Label() == "file-v1" && s.accepted.Files) {
 		dc.Close()
 		return
 	}
@@ -76,21 +76,6 @@ func (s *viewerSession) handleChannel(peer *webrtc.PeerConnection, dc *webrtc.Da
 			s.mediaOutput.withActive(peer, func() {
 				s.out.event(Event{Kind: "cursor-state", Cursor: &hostio.CursorState{}})
 			})
-		})
-	case "route-v1":
-		if !s.allowProbe {
-			dc.Close()
-			return
-		}
-		dc.OnMessage(func(message webrtc.DataChannelMessage) {
-			var routeMessage hostio.RouteMessage
-			if !message.IsString || len(message.Data) > hostio.RouteMaxMessage || json.Unmarshal(message.Data, &routeMessage) != nil {
-				return
-			}
-			select {
-			case s.routeMessages <- viewerRouteMessage{peer, routeMessage}:
-			case <-s.ctx.Done():
-			}
 		})
 	case "display-v1":
 		dc.OnMessage(onActive(func(message webrtc.DataChannelMessage) {
@@ -275,7 +260,7 @@ func (s *viewerSession) handleQualityChannelMessage(dc *webrtc.DataChannel, mess
 				Modes: reply.Modes, Mode: reply.Mode, Encoder: displayText(reply.Encoder), Capture: displayText(reply.Capture), MaxBitrate: reply.MaxBitrate,
 				EncoderBackend: hostio.ValidEncoderBackend(reply.EncoderBackend), EncoderFallback: reply.EncoderFallback,
 				EncoderFallbackReason: hostio.SanitizeTelemetryText(reply.EncoderFallbackReason, 120),
-				GPUName: hostio.SanitizeTelemetryText(reply.GPUName, 128), GPUDriverVersion: hostio.SanitizeTelemetryText(reply.GPUDriverVersion, 64),
+				GPUName:               hostio.SanitizeTelemetryText(reply.GPUName, 128), GPUDriverVersion: hostio.SanitizeTelemetryText(reply.GPUDriverVersion, 64),
 				HostEnv: hostio.SanitizeHostEnv(reply.HostEnv)})
 		}
 	case "video-adapted":
@@ -399,13 +384,7 @@ func (s *viewerSession) handleCommand(cmd Command, ok bool) bool {
 				requestVideoKeyframe(s.pc, track)
 			}
 		}
-	case "route-break-both-test", "route-break-test", "route-cancel-test", "route-displayed", "route-probe", "route-commit-test":
-		s.handleRouteCommand(cmd)
 	case "display-set", "display-add", "display-remove", "display-config", "display-primary":
-		if s.probe != nil {
-			s.out.event(Event{Kind: "display-error", ID: cmd.ID, Error: "连接切换正在进行", ErrorCode: hostio.ErrQualityBusy})
-			return false
-		}
 		kind := cmd.Kind[len("display-"):]
 		if kind == "set" {
 			kind = "select"
@@ -485,17 +464,13 @@ func (s *viewerSession) handleCommand(cmd Command, ok bool) bool {
 		}
 	case "video-codec-set":
 		request := hostio.QualityMessage{Kind: "set-codec", ID: cmd.ID, Preference: cmd.Codec}
-		if dc := s.channels["quality-v1"]; s.probe == nil && dc != nil && dc.ReadyState() == webrtc.DataChannelStateOpen && hostio.ValidCodecRequest(request) {
+		if dc := s.channels["quality-v1"]; dc != nil && dc.ReadyState() == webrtc.DataChannelStateOpen && hostio.ValidCodecRequest(request) {
 			if body, err := json.Marshal(request); err == nil && dc.SendText(string(body)) == nil {
 				return false
 			}
 		}
 		s.out.event(Event{Kind: "codec-error", ID: cmd.ID, Error: "无法发送编码切换请求"})
 	case "video-format-set":
-		if s.probe != nil {
-			s.out.event(Event{Kind: "video-error", ID: cmd.ID, Error: "连接切换正在进行", ErrorCode: hostio.ErrQualityBusy})
-			return false
-		}
 		request := hostio.QualityMessage{Kind: "set-video", ID: cmd.ID, LimitWidth: cmd.LimitWidth, LimitHeight: cmd.LimitHeight, FPS: cmd.FPS, FixedSize: cmd.FixedSize}
 		if dc := s.channels["quality-v1"]; dc != nil && dc.ReadyState() == webrtc.DataChannelStateOpen && hostio.ValidVideoFormat(request) {
 			if body, e := json.Marshal(request); e == nil && dc.SendText(string(body)) == nil {
@@ -510,7 +485,7 @@ func (s *viewerSession) handleCommand(cmd Command, ok bool) bool {
 		}
 	case "session-set":
 		request := hostio.QualityMessage{Kind: "set-session", ID: cmd.ID, Session: cmd.Session}
-		if dc := s.channels["quality-v1"]; s.probe == nil && dc != nil && dc.ReadyState() == webrtc.DataChannelStateOpen && hostio.ValidSessionRequest(request) {
+		if dc := s.channels["quality-v1"]; dc != nil && dc.ReadyState() == webrtc.DataChannelStateOpen && hostio.ValidSessionRequest(request) {
 			if body, err := json.Marshal(request); err == nil && dc.SendText(string(body)) == nil {
 				return false
 			}
@@ -518,17 +493,13 @@ func (s *viewerSession) handleCommand(cmd Command, ok bool) bool {
 		s.out.event(Event{Kind: "session-error", ID: cmd.ID, Error: "无法发送会话设置"})
 	case "display-mode-set":
 		request := hostio.QualityMessage{Kind: "set-mode", ID: cmd.ID, Mode: cmd.Mode}
-		if dc := s.channels["quality-v1"]; s.probe == nil && dc != nil && dc.ReadyState() == webrtc.DataChannelStateOpen && hostio.ValidModeRequest(request) {
+		if dc := s.channels["quality-v1"]; dc != nil && dc.ReadyState() == webrtc.DataChannelStateOpen && hostio.ValidModeRequest(request) {
 			if body, err := json.Marshal(request); err == nil && dc.SendText(string(body)) == nil {
 				return false
 			}
 		}
 		s.out.event(Event{Kind: "mode-error", ID: cmd.ID, Error: "无法切换分辨率"})
 	case "quality-set":
-		if s.probe != nil {
-			s.out.event(Event{Kind: "quality-error", ID: cmd.ID, Error: "连接切换正在进行", ErrorCode: hostio.ErrQualityBusy})
-			return false
-		}
 		request := hostio.QualityMessage{Kind: "set", ID: cmd.ID, Bitrate: cmd.Bitrate}
 		if dc := s.channels["quality-v1"]; dc != nil && dc.ReadyState() == webrtc.DataChannelStateOpen && hostio.ValidQualityRequest(request) {
 			if body, err := json.Marshal(request); err == nil && dc.SendText(string(body)) == nil {
@@ -542,16 +513,13 @@ func (s *viewerSession) handleCommand(cmd Command, ok bool) bool {
 	case "input":
 		s.forwardInput(cmd.Input)
 	case "clipboard":
-		if s.probe != nil {
-			return false
-		}
 		if dc := s.channels["clipboard-v1"]; dc != nil && dc.ReadyState() == webrtc.DataChannelStateOpen {
 			if _, valid := hostio.ParseClipboard(cmd.Clip, false); valid {
 				_ = dc.SendText(string(cmd.Clip))
 			}
 		}
 	case hostio.ClipboardChannel:
-		if s.probe != nil || !s.accepted.Clipboard {
+		if !s.accepted.Clipboard {
 			return false
 		}
 		if clip, valid := hostio.ParseRichClipboard(cmd.Clip, false); len(clip.ID) > 0 && len(clip.ID) <= 64 {
@@ -565,18 +533,11 @@ func (s *viewerSession) handleCommand(cmd Command, ok bool) bool {
 			}
 		}
 	case "file":
-		if s.probe != nil {
-			return false
-		}
 		if dc := s.channels["file-v1"]; dc != nil && dc.ReadyState() == webrtc.DataChannelStateOpen && !s.uploading {
 			s.uploading = true
 			go func(path string) { s.uploadDone <- sendFile(s.ctx, dc, s.fileReplies, path, s.out) }(cmd.Path)
 		}
 	case "launch-app":
-		if s.probe != nil {
-			s.out.event(Event{Kind: "launch-result", ID: cmd.ID, AppID: cmd.AppID, OK: false, Error: "连接切换正在进行", ErrorCode: hostio.ErrQualityBusy})
-			return false
-		}
 		request := hostio.LaunchMessage{Kind: "launch-app", ID: cmd.ID, AppID: cmd.AppID}
 		if dc := s.channels["launch-v1"]; s.accepted.Mode == sigproto.ModeControl && dc != nil && dc.ReadyState() == webrtc.DataChannelStateOpen && hostio.ValidLaunchRequest(request) {
 			if body, err := json.Marshal(request); err == nil && dc.SendText(string(body)) == nil {
@@ -607,7 +568,7 @@ func (s *viewerSession) forwardInput(raw json.RawMessage) {
 	s.displayMu.Lock()
 	switching, epoch := s.displayPendingID != "", s.displayEpoch
 	s.displayMu.Unlock()
-	if switching || s.probe != nil {
+	if switching {
 		d.Switching++
 		return
 	}
@@ -617,7 +578,7 @@ func (s *viewerSession) forwardInput(raw json.RawMessage) {
 		d.Invalid++
 		return
 	}
-	input.DisplayEpoch, input.RouteEpoch = epoch, s.routeEpoch
+	input.DisplayEpoch, input.RouteEpoch = epoch, ""
 	label := "input-v1"
 	// Targeted mouse moves share the reliable click lane, preserving drag order
 	// across display/window boundaries. Single-screen motion retains its low-latency lane.

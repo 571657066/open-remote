@@ -33,18 +33,8 @@ type Config struct {
 	IncludeLoopback bool
 	// DisplayWait is injectable for isolated tests; zero uses the normal interval.
 	DisplayWait time.Duration
-	// TODO(cleanup): ExperimentalRouteProbe and the route-v1 probe/switch
-	// machinery (~1,900 lines across agent/viewer/hostio/routechannel) are
-	// currently test-only and unwired from production entry points, yet still
-	// open route-v1 channels and tick at 1 Hz in production. Decide whether to
-	// ship native display ACKs and enable it or remove/gate it cleanly.
-	// ExperimentalRouteProbe enables the test-only route transaction. Native
-	// entry points leave it false until their display ACKs are implemented.
-	ExperimentalRouteProbe bool
-	// ExperimentalRouteDropOnce is a fault-injection hook for isolated tests.
-	ExperimentalRouteDropOnce string
-	// ExperimentalLoopbackOnly confines synthetic ICE to the loopback device.
-	ExperimentalLoopbackOnly bool
+	// LoopbackOnly restricts ICE to the loopback interface.
+	LoopbackOnly bool
 	// Codecs the native host can encode.
 	// Empty means H.264 only.
 	Codecs []string
@@ -53,9 +43,6 @@ type Config struct {
 	MultiScreen  bool
 	WindowRemote bool
 	HardwareH264 bool
-	// bitrateReportsForTest replaces the consumed estimator reports in isolated
-	// package tests. The real estimator still owns its separate mailbox.
-	bitrateReportsForTest chan int
 }
 
 type Registration struct {
@@ -245,38 +232,26 @@ type hostSession struct {
 	awdlRisk     *bool
 	lastChange   time.Time
 
-	// Test-only route transactions exercise this loop without advertising a
-	// production feature to native callers.
-	routeProbe            *hostRouteProbe
-	lastTransaction       *hostio.HostRouteTransaction
-	routeMessageDropped   bool
-	seenRouteIDs          map[string]bool
-	lastRouteOutcome      hostio.RouteMessage
-	routeTimeout          <-chan time.Time
-	routeResults          chan hostStageResult
-	routeWorkerReady      bool
-	routeClipboardBarrier bool
-	routeTick             *time.Ticker
-	bitrateTick           *time.Ticker
+	diagnosticsTick *time.Ticker
+	bitrateTick     *time.Ticker
 }
 
 func (s *hostSession) close() {
 	s.activePeer.Store(nil)
 	if s.files != nil {
 		s.files.mu.Lock()
-		s.files.active, s.files.previous, s.files.owner = nil, nil, nil
+		s.files.active, s.files.owner = nil, nil
 		s.files.receiver.Cancel()
 		s.files.mu.Unlock()
 	}
 	if s.microphone != nil {
 		s.microphone.stop()
 	}
-	s.cleanupRouteProbe()
 	if s.bitrateTick != nil {
 		s.bitrateTick.Stop()
 	}
-	if s.routeTick != nil {
-		s.routeTick.Stop()
+	if s.diagnosticsTick != nil {
+		s.diagnosticsTick.Stop()
 	}
 	if s.displayTimer != nil {
 		s.displayTimer.Stop()
@@ -654,7 +629,7 @@ func (w *hostWorker) runRequest(parent context.Context, request sigproto.Message
 		}
 		defer receiver.Close()
 	}
-	if err = writeSignal(sigproto.Message{Kind: "approval", Trickle: request.Account && !request.Assist && !display, Handoff: request.Account && !request.Assist && !display, ICERestart: !config.ExperimentalLoopbackOnly && !config.ExperimentalRouteProbe, Mode: approval.Mode, Audio: approval.Audio, Clipboard: approval.Clipboard, Files: receiver != nil}); err != nil {
+	if err = writeSignal(sigproto.Message{Kind: "approval", Trickle: request.Account && !request.Assist && !display, Handoff: request.Account && !request.Assist && !display, ICERestart: !config.LoopbackOnly, Mode: approval.Mode, Audio: approval.Audio, Clipboard: approval.Clipboard, Files: receiver != nil}); err != nil {
 		return err
 	}
 	approvalSent := time.Since(startupAt).Milliseconds()
@@ -677,10 +652,8 @@ func (w *hostWorker) runRequest(parent context.Context, request sigproto.Message
 		relayProfile.MaxBitrate = min(profile.MaxBitrate, approved.RelayVideoBitrate)
 		relayProfile.InitialBitrate = min(profile.InitialBitrate, relayProfile.MaxBitrate, 900_000)
 	}
-	if config.bitrateReportsForTest == nil {
-		profile.InitialBitrate = min(profile.InitialBitrate, videoBitrate(gcc.PathStart, profile.MaxBitrate))
-		relayProfile.InitialBitrate = min(relayProfile.InitialBitrate, profile.InitialBitrate)
-	}
+	profile.InitialBitrate = min(profile.InitialBitrate, videoBitrate(gcc.PathStart, profile.MaxBitrate))
+	relayProfile.InitialBitrate = min(relayProfile.InitialBitrate, profile.InitialBitrate)
 	initialBitrate := profile.InitialBitrate
 	if approved.RelayOnly {
 		initialBitrate = relayProfile.InitialBitrate
@@ -702,8 +675,8 @@ func (w *hostWorker) runRequest(parent context.Context, request sigproto.Message
 		approved:       approved,
 		startupAt:      startupAt,
 		startup:        hostio.StartupTiming{ApprovalSent: approvalSent, Accepted: acceptedAt},
-		clipboardV2:    approval.ClipboardV2 && approved.Clipboard && !config.ExperimentalRouteProbe,
-		micAllowed:     approval.Microphone && approved.Mode == sigproto.ModeControl && !config.ExperimentalRouteProbe,
+		clipboardV2:    approval.ClipboardV2 && approved.Clipboard,
+		micAllowed:     approval.Microphone && approved.Mode == sigproto.ModeControl,
 		profile:        profile,
 		relayProfile:   relayProfile,
 		rateBaseline:   initialBitrate,
@@ -713,8 +686,6 @@ func (w *hostWorker) runRequest(parent context.Context, request sigproto.Message
 		qualityCeiling: min(profile.MaxBitrate, hostio.DefaultVideoBitrate),
 		activeFPS:      profile.FPS,
 		displayWait:    displayWait,
-		seenRouteIDs:   make(map[string]bool),
-		routeResults:   make(chan hostStageResult),
 	}
 	defer s.close()
 	s.diag.begin()
@@ -726,7 +697,7 @@ func (w *hostWorker) runRequest(parent context.Context, request sigproto.Message
 	// Recovery must own the signal writer before setupPeer: trickle ICE can
 	// emit host candidates while the codec is still being prepared.
 	s.recovery.Mobile = approved.Handoff
-	s.recovery.Init(ctx, approved.ICERestart && !config.ExperimentalLoopbackOnly && !config.ExperimentalRouteProbe && !display, writeSignal)
+	s.recovery.Init(ctx, approved.ICERestart && !config.LoopbackOnly && !display, writeSignal)
 	defer rtc.BeginWirelessMedia()()
 	if err := s.setupPeer(receiver, writeSignal, nextSignal); err != nil {
 		return err
@@ -741,12 +712,9 @@ func (s *hostSession) setupPeer(receiver *filetransfer.Receiver, writeSignal fun
 	if s.approved.RelayOnly {
 		senderProfile = s.relayProfile
 	}
-	pc, err := newSender(s.config.IncludeLoopback, s.config.ExperimentalLoopbackOnly, s.approved, senderProfile, bitrateReports)
+	pc, err := newSender(s.config.IncludeLoopback, s.config.LoopbackOnly, s.approved, senderProfile, bitrateReports)
 	if err != nil {
 		return err
-	}
-	if s.config.bitrateReportsForTest != nil {
-		bitrateReports = s.config.bitrateReportsForTest
 	}
 	s.pc = pc
 	s.bitrateReports = bitrateReports
@@ -757,7 +725,7 @@ func (s *hostSession) setupPeer(receiver *filetransfer.Receiver, writeSignal fun
 	}
 	s.video = video
 	go readVideoFeedback(s.ctx, videoSender, s.events, pc, &s.activePeer)
-	if s.config.PrepareVideo && !s.config.ExperimentalRouteProbe {
+	if s.config.PrepareVideo {
 		s.videoTracks = map[string]*webrtc.TrackLocalStaticSample{hostio.CodecH264: video}
 		for _, codec := range []string{hostio.CodecH265, hostio.CodecAV1, hostio.CodecHEVC444, hostio.CodecHEVCHDR} {
 			if !slices.Contains(s.config.Codecs, codec) {
@@ -798,9 +766,8 @@ func (s *hostSession) setupPeer(receiver *filetransfer.Receiver, writeSignal fun
 		s.files = &sessionFiles{receiver: receiver, active: pc}
 	}
 	s.inputState.required.Store("")
-	s.inputState.route.Store("")
 	s.notice = newControlEvents()
-	controls, err := createHostControls(pc, s.approved, s.events, &s.inputState, &s.activePeer, s.files, s.notice, s.config.ExperimentalRouteProbe)
+	controls, err := createHostControls(pc, s.approved, s.events, &s.inputState, &s.activePeer, s.files, s.notice)
 	if err != nil {
 		return err
 	}
@@ -864,8 +831,8 @@ func (s *hostSession) setupPeer(receiver *filetransfer.Receiver, writeSignal fun
 		return err
 	}
 	s.startup.AnswerReceived = time.Since(s.startupAt).Milliseconds()
-	if s.config.ExperimentalLoopbackOnly && !hostio.LoopbackRouteSDP(answer.SDP) {
-		return fmt.Errorf("实验连接仅允许 loopback 候选")
+	if s.config.LoopbackOnly && !hostio.LoopbackRouteSDP(answer.SDP) {
+		return fmt.Errorf("本地连接仅允许回环候选")
 	}
 	remote := webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer.SDP}
 	// Legacy single-sender fallback must replace its track before applying the
@@ -911,9 +878,9 @@ func (s *hostSession) setupPeer(receiver *filetransfer.Receiver, writeSignal fun
 		}
 	}
 	s.connectTimeout = time.NewTimer(22 * time.Second)
-	s.routeTick = time.NewTicker(time.Second)
+	s.diagnosticsTick = time.NewTicker(time.Second)
 	// A bandwidth callback only occurs when the estimate changes. Revisit the
-	// latest estimate after throttling or a transaction ends even if GCC is
+	// latest estimate after throttling even if GCC is
 	// stable and therefore emits no further callback.
 	s.bitrateTick = time.NewTicker(250 * time.Millisecond)
 	return nil
@@ -921,9 +888,6 @@ func (s *hostSession) setupPeer(receiver *filetransfer.Receiver, writeSignal fun
 
 func (s *hostSession) handlePeerState(state peerState) (bool, error) {
 	if state.peer != s.pc {
-		if err := s.handleRoutePeerState(state); err != nil {
-			return true, err
-		}
 		return false, nil
 	}
 	switch state.state {
@@ -955,9 +919,7 @@ func (s *hostSession) handlePeerState(state peerState) (bool, error) {
 			if selectedRoute == "relay" {
 				s.rateBaseline = s.relayProfile.InitialBitrate
 			}
-			if s.config.bitrateReportsForTest == nil {
-				s.lastEstimate, s.estimateReceived = min(gcc.PathStart, s.qualityCeiling), true
-			}
+			s.lastEstimate, s.estimateReceived = min(gcc.PathStart, s.qualityCeiling), true
 			s.lastChange = time.Now()
 			event := s.videoEvent("connected", s.videoCodec)
 			event.Route = selectedRoute
@@ -982,14 +944,8 @@ func (s *hostSession) handlePeerState(state peerState) (bool, error) {
 		err := s.recoverPath()
 		return err != nil, err
 	case webrtc.PeerConnectionStateClosed:
-		if s.routeProbe != nil {
-			return true, fmt.Errorf("旧连接在切换期间断开，路由状态未知")
-		}
 		return true, nil
 	case webrtc.PeerConnectionStateFailed:
-		if s.routeProbe != nil {
-			return true, fmt.Errorf("旧连接在切换期间中断，路由状态未知")
-		}
 		if s.approved.Mode == sigproto.ModeDisplay {
 			return true, fmt.Errorf("无线副屏网络连接中断")
 		}
@@ -1111,17 +1067,8 @@ func (s *hostSession) loop() error {
 		case <-s.flowWake:
 			s.flowWake = nil
 			s.updateCaptureFlow()
-		case incoming := <-s.notice.routeRequests:
-			if err := s.handleRouteRequest(incoming); err != nil {
-				return err
-			}
-		case result := <-s.routeResults:
-			s.handleRouteStageResult(result)
-		case <-s.routeTimeout:
-			s.handleRouteTimeout()
-		case <-s.routeTick.C:
+		case <-s.diagnosticsTick.C:
 			s.sampleDiagnostics(true)
-			s.handleRouteTick()
 			s.reportStartup()
 			s.observeInput()
 			s.reportStreamHealth()
@@ -1170,21 +1117,12 @@ func (s *hostSession) loop() error {
 					continue
 				}
 			}
-			if s.routeProbe != nil {
-				return fmt.Errorf("信令在切换期间结束，路由状态未知")
-			}
 			return nil
 		case <-s.signalFail:
 			s.diag.reason = "signal_lost"
-			if s.routeProbe != nil {
-				return fmt.Errorf("信令在切换期间中断，路由状态未知")
-			}
 			return nil
 		case <-s.localFail:
 			s.diag.reason = "worker_exit"
-			if s.routeProbe != nil {
-				return fmt.Errorf("工作器在切换期间中断，路由状态未知")
-			}
 			return nil
 		case <-s.ctx.Done():
 			s.diag.reason = "cancelled"
@@ -1218,9 +1156,6 @@ func (s *hostSession) dispatchWorkerCommand(data []byte) error {
 	case "color-lost", "codec-prepared", "codec-prepare-failed":
 		_, err := s.handleCodecCommand(data)
 		return err
-	case "route-worker-ready", "route-released":
-		s.handleRouteCommand(data)
-		return nil
 	case "launch-result":
 		s.handleLaunchCommand(data)
 		return nil

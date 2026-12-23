@@ -131,7 +131,7 @@ func (s *hostSession) clearRejection() {
 }
 
 func (s *hostSession) applyBitrate() {
-	if s.recovery.Timeout != nil || s.multiScreen.layout.Epoch != 0 || s.windowRemote.mainPaused || !s.estimateReceived || !s.connected || s.routeProbe != nil || s.pending != nil || s.pendingVideo != nil || s.displayPending != nil {
+	if s.recovery.Timeout != nil || s.multiScreen.layout.Epoch != 0 || s.windowRemote.mainPaused || !s.estimateReceived || !s.connected || s.pending != nil || s.pendingVideo != nil || s.displayPending != nil {
 		return
 	}
 	ceiling, _ := s.pathBitrate(s.qualityCeiling)
@@ -174,16 +174,14 @@ func (s *hostSession) applyBitrate() {
 	// The pacer is already updated synchronously on TWCC. A delayed
 	// estimator mailbox must never raise the encoder above that budget.
 	target := videoBitrate(min(ceiling, s.lastEstimate), ceiling)
-	if s.config.bitrateReportsForTest == nil {
-		if entry, ok := senderPacers.Load(s.activePeer.Load()); ok {
-			p := entry.(*measuredPacer)
-			s.updateProtection(now, p, loss, curRTT, peakRTT)
-			budget := p.senderPathVideoBudget()
-			if budget == ceiling && loss == 0 && !s.estimateStale {
-				target = ceiling
-			}
-			target = max(hostio.MinVideoBitrate, min(target, budget))
+	if entry, ok := senderPacers.Load(s.activePeer.Load()); ok {
+		p := entry.(*measuredPacer)
+		s.updateProtection(now, p, loss, curRTT, peakRTT)
+		budget := p.senderPathVideoBudget()
+		if budget == ceiling && loss == 0 && !s.estimateStale {
+			target = ceiling
 		}
+		target = max(hostio.MinVideoBitrate, min(target, budget))
 	}
 	// Keep adapted-down relay rungs (e.g. 720p15) from handing hardware
 	// encoders 4-6x demand, which bloats periodic IDRs and starves probe slack.
@@ -634,11 +632,6 @@ func (s *hostSession) handleMediaFrame(frame hostio.Frame) error {
 		key := matchingVideoKeyframe(s.videoCodec, frame)
 		s.adaptation.bytes += len(frame.Data)
 		s.adaptation.frames++
-		if s.routeProbe != nil && s.routeProbe.phase == "probing" && s.routeProbe.stage != nil {
-			if _, e := s.routeProbe.stage.probe(frame.Data, time.Now(), 96<<10); e != nil {
-				s.abortProbe("备路媒体发送失败")
-			}
-		}
 		marked := false
 		if s.displayPending != nil && s.displayApplied {
 			if s.videoCodec == hostio.CodecAV1 {
@@ -650,14 +643,6 @@ func (s *hostSession) handleMediaFrame(frame hostio.Frame) error {
 			} else if hostio.ContainsIDR(frame.Data) {
 				frame.Data = hostio.MarkDisplayFrame(frame.Data, s.displayPending.ID)
 				marked = true
-			}
-		}
-		if s.routeProbe != nil && s.routeProbe.txn != nil && hostio.ContainsIDR(frame.Data) {
-			switch s.routeProbe.txn.Phase() {
-			case "wait-displayed":
-				frame.Data = hostio.MarkRouteFrame(frame.Data, s.routeProbe.id, "commit")
-			case "wait-rollback-ready":
-				frame.Data = hostio.MarkRouteFrame(frame.Data, s.routeProbe.id, "rollback")
 			}
 		}
 		var admitted bool
@@ -693,9 +678,6 @@ func (s *hostSession) handleMediaFrame(frame hostio.Frame) error {
 	} else if frame.Kind == hostio.Audio && s.audio != nil {
 		err = s.audio.WriteSample(media.Sample{Data: frame.Data, Duration: 20 * time.Millisecond})
 	} else if frame.Kind == hostio.Clipboard && s.clipboard != nil && s.clipboard.ReadyState() == webrtc.DataChannelStateOpen {
-		if s.routeProbe != nil {
-			return nil
-		}
 		if _, valid := hostio.ParseClipboard(frame.Data, true); valid {
 			_ = s.clipboard.SendText(string(frame.Data))
 		}
@@ -780,7 +762,7 @@ func (s *hostSession) reportStreamHealth() {
 		EncoderTargetBps: s.rateBaseline, TargetConfirmed: s.rateConfirmed, CeilingBps: ceiling,
 		LossPermille: peerLoss(s.activePeer.Load()), EstimateStale: s.estimateStale,
 		CapturePaused: s.captureFlow.paused,
-		ChangingVideo: s.routeProbe != nil || s.displayPending != nil || s.pendingVideo != nil ||
+		ChangingVideo: s.displayPending != nil || s.pendingVideo != nil ||
 			s.codecChange != nil || s.pending != nil && !s.pendingAutomatic,
 	}
 	if s.estimateReceived {
@@ -888,7 +870,7 @@ func (s *hostSession) handleQualityRequest(incoming peerQuality) {
 		return
 	}
 	if request.Kind == "set-mode" {
-		if !s.connected || s.routeProbe != nil || s.modePending != "" || s.pendingVideo != nil || s.displayPending != nil || (s.pending != nil && !s.pendingAutomatic) || hostio.IsColorCodec(s.videoCodec) {
+		if !s.connected || s.modePending != "" || s.pendingVideo != nil || s.displayPending != nil || (s.pending != nil && !s.pendingAutomatic) || hostio.IsColorCodec(s.videoCodec) {
 			s.sendQuality(hostio.QualityMessage{Kind: "mode-error", ID: request.ID, Error: "另一项切换正在进行"})
 			return
 		}
@@ -901,7 +883,7 @@ func (s *hostSession) handleQualityRequest(incoming peerQuality) {
 		return
 	}
 	if request.Kind == "set-video" {
-		if !s.connected || s.routeProbe != nil || !s.videoFormatReady || s.modePending != "" || s.pending != nil || s.pendingVideo != nil || s.displayPending != nil {
+		if !s.connected || !s.videoFormatReady || s.modePending != "" || s.pending != nil || s.pendingVideo != nil || s.displayPending != nil {
 			s.sendQuality(hostio.QualityMessage{Kind: "video-error", ID: request.ID, Error: "视频设置不可用或另一项切换正在进行", ErrorCode: hostio.ErrQualityBusy})
 			return
 		}
@@ -913,7 +895,7 @@ func (s *hostSession) handleQualityRequest(incoming peerQuality) {
 		s.sendQuality(hostio.QualityMessage{Kind: "error", ID: request.ID, Error: "被控端暂不支持调整"})
 		return
 	}
-	if s.routeProbe != nil || s.pending != nil || s.pendingVideo != nil || s.displayPending != nil {
+	if s.pending != nil || s.pendingVideo != nil || s.displayPending != nil {
 		reason, code := "上一项调整尚未完成", hostio.ErrQualityBusy
 		if s.pendingAutomatic && s.automaticWarned {
 			reason, code = "采集器尚未确认自动码率，请断开后重新连接", ""
@@ -936,15 +918,13 @@ func (s *hostSession) handleQualityRequest(incoming peerQuality) {
 		}
 	}
 	request.Target = qualityTarget(ceiling, encoded, initial, s.estimateReceived)
-	if s.config.bitrateReportsForTest == nil {
-		if entry, ok := senderPacers.Load(s.activePeer.Load()); ok {
-			// The new ceiling is a wire limit too. Apply the same reserve
-			// as the automatic controller on this very first request, so
-			// the next tick need not start another encoder transaction.
-			wireTarget := videoBitrate(ceiling, ceiling)
-			budget := entry.(*measuredPacer).senderPathVideoBudget()
-			request.Target = max(hostio.MinVideoBitrate, min(request.Target, wireTarget, budget))
-		}
+	if entry, ok := senderPacers.Load(s.activePeer.Load()); ok {
+		// The new ceiling is a wire limit too. Apply the same reserve
+		// as the automatic controller on this very first request, so
+		// the next tick need not start another encoder transaction.
+		wireTarget := videoBitrate(ceiling, ceiling)
+		budget := entry.(*measuredPacer).senderPathVideoBudget()
+		request.Target = max(hostio.MinVideoBitrate, min(request.Target, wireTarget, budget))
 	}
 	if m := &s.multiScreen; m.layout.Epoch != 0 {
 		// Lower auxiliary rates before changing the main encoder. The normal

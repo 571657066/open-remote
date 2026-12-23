@@ -18,7 +18,7 @@ import (
 
 // Route selection affects only the optional TURN ceiling and evidence epoch.
 func (s *hostSession) updatePath() {
-	if s.config.bitrateReportsForTest != nil || !s.connected || s.recovery.Timeout != nil {
+	if !s.connected || s.recovery.Timeout != nil {
 		return
 	}
 	pc := s.activePeer.Load()

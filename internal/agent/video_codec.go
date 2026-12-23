@@ -74,7 +74,7 @@ func candidatesForVideoLine(answer *webrtc.SessionDescription, config Config, mi
 
 	candidates := hostio.CompatibleVideoCodecs(config.Codecs, hostio.AdvertisedCodecs(answer.SDP))
 	return slices.DeleteFunc(candidates, func(codec string) bool {
-		return !accepted[codec] || codec == hostio.CodecAV1 && config.ExperimentalRouteProbe
+		return !accepted[codec]
 	}), nil
 }
 

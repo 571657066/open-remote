@@ -18,9 +18,7 @@ func (s *viewerSession) handleUnlockCommand(request *hostio.UnlockRequest) {
 		return
 	}
 	status := "unavailable"
-	if s.probe != nil {
-		status = "busy"
-	} else if s.isConnected && s.accepted.Mode == sigproto.ModeControl {
+	if s.isConnected && s.accepted.Mode == sigproto.ModeControl {
 		dc := s.channels[hostio.UnlockChannel]
 		if dc != nil && dc.ReadyState() == webrtc.DataChannelStateOpen {
 			if body, err := json.Marshal(request); err == nil {

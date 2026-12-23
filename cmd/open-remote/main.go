@@ -155,7 +155,6 @@ func main() {
 		origin := flags.String("server", "http://127.0.0.1:8080", "signaling origin")
 		resident := flags.Bool("resident", false, "keep an account desktop agent registered between sessions")
 		account := flags.Bool("account", false, "read account device and session token from stdin")
-		loopbackOnly := flags.Bool("experimental-loopback-only", false, "restrict agent ICE to loopback for isolated tests")
 		codecs := flags.String("codecs", "h264", "video codecs the native host can encode")
 		h264Hardware := flags.Bool("h264-hardware", false, "the host has an H.264 hardware encoder")
 		multiScreen := flags.Bool("multiscreen", false, "allow native capture of multiple displays")
@@ -168,26 +167,17 @@ func main() {
 		if runtime.GOOS == "windows" && *resident && os.Getenv("GOMAXPROCS") == "" && runtime.GOMAXPROCS(0) > 4 {
 			runtime.GOMAXPROCS(4)
 		}
-		if *loopbackOnly && !isLocalOrigin(*origin) {
-			err = fmt.Errorf("isolated agent experiments require a loopback signaling origin")
-		} else {
-			err = agent.Run(ctx, agent.Config{Origin: *origin, Resident: *resident, HostKey: appenv.Get("HOST_KEY"), Account: *account, IncludeLoopback: isLocalOrigin(*origin), ExperimentalLoopbackOnly: *loopbackOnly, Codecs: hostio.ParseCodecs(*codecs), PrepareVideo: *prepareVideo, MultiScreen: *multiScreen, WindowRemote: *windowRemote, HardwareH264: *h264Hardware}, os.Stdin, os.Stdout)
-		}
+		err = agent.Run(ctx, agent.Config{Origin: *origin, Resident: *resident, HostKey: appenv.Get("HOST_KEY"), Account: *account, IncludeLoopback: isLocalOrigin(*origin), Codecs: hostio.ParseCodecs(*codecs), PrepareVideo: *prepareVideo, MultiScreen: *multiScreen, WindowRemote: *windowRemote, HardwareH264: *h264Hardware}, os.Stdin, os.Stdout)
 		if err != nil && !errors.Is(err, context.Canceled) {
 			_ = json.NewEncoder(os.Stdout).Encode(agent.Event{Kind: "error", Error: err.Error()})
 		}
 	case "viewer":
 		flags := flag.NewFlagSet(command, flag.ExitOnError)
 		origin := flags.String("server", "http://127.0.0.1:8080", "signaling origin")
-		loopbackOnly := flags.Bool("experimental-loopback-only", false, "restrict viewer ICE to loopback for isolated tests")
 		codecs := flags.String("codecs", "h264", "video codecs the native viewer can decode")
 		flags.Parse(args)
 		viewer.DecodableCodecs = hostio.ParseCodecs(*codecs)
-		if *loopbackOnly {
-			err = viewer.RunLoopbackExperiment(ctx, *origin, os.Stdin, os.Stdout)
-		} else {
-			err = viewer.Run(ctx, *origin, isLocalOrigin(*origin), os.Stdin, os.Stdout)
-		}
+		err = viewer.Run(ctx, *origin, isLocalOrigin(*origin), os.Stdin, os.Stdout)
 	case "terminal-host", "terminal-client":
 		flags := flag.NewFlagSet(command, flag.ExitOnError)
 		origin := flags.String("server", "http://127.0.0.1:8080", "signaling origin")
@@ -196,23 +186,13 @@ func main() {
 	case "files-host":
 		flags := flag.NewFlagSet(command, flag.ExitOnError)
 		origin := flags.String("server", "http://127.0.0.1:8080", "signaling origin")
-		loopbackOnly := flags.Bool("experimental-loopback-only", false, "restrict ICE to loopback for isolated tests")
 		flags.Parse(args)
-		if *loopbackOnly && !isLocalOrigin(*origin) {
-			err = fmt.Errorf("isolated experiments require a loopback signaling origin")
-		} else {
-			err = filetransfer.RunFilesHost(ctx, filetransfer.SessionConfig{Origin: *origin, IncludeLoopback: isLocalOrigin(*origin), LoopbackOnly: *loopbackOnly}, os.Stdin, os.Stdout)
-		}
+		err = filetransfer.RunFilesHost(ctx, filetransfer.SessionConfig{Origin: *origin, IncludeLoopback: isLocalOrigin(*origin)}, os.Stdin, os.Stdout)
 	case "files-client":
 		flags := flag.NewFlagSet(command, flag.ExitOnError)
 		origin := flags.String("server", "http://127.0.0.1:8080", "signaling origin")
-		loopbackOnly := flags.Bool("experimental-loopback-only", false, "restrict ICE to loopback for isolated tests")
 		flags.Parse(args)
-		if *loopbackOnly && !isLocalOrigin(*origin) {
-			err = fmt.Errorf("isolated experiments require a loopback signaling origin")
-		} else {
-			err = filetransfer.RunFilesClient(ctx, filetransfer.SessionConfig{Origin: *origin, IncludeLoopback: isLocalOrigin(*origin), LoopbackOnly: *loopbackOnly}, os.Stdin, os.Stdout)
-		}
+		err = filetransfer.RunFilesClient(ctx, filetransfer.SessionConfig{Origin: *origin, IncludeLoopback: isLocalOrigin(*origin)}, os.Stdin, os.Stdout)
 	case "host":
 		err = linuxhost.RunCLI(ctx, args)
 	case "service":

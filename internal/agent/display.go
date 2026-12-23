@@ -161,7 +161,7 @@ func (s *hostSession) handleDisplayRequest(incoming peerDisplay) {
 		s.sendDisplay(hostio.DisplayMessage{Kind: "error", ID: request.ID, Error: "请先切回常规色彩，再切换或配置显示器"})
 		return
 	}
-	if !s.connected || s.routeProbe != nil {
+	if !s.connected {
 		s.sendDisplay(hostio.DisplayMessage{Kind: "error", ID: request.ID, Error: "连接正在恢复，请稍后重试"})
 		return
 	}

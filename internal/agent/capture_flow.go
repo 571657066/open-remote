@@ -51,7 +51,7 @@ func (s *hostSession) updateCaptureFlow() {
 	recovering, needIDR := false, false
 	pauseMS := 80.0
 	now := time.Now()
-	if enabled && s.routeProbe == nil && s.displayPending == nil && s.pendingVideo == nil && s.modePending == "" {
+	if enabled && s.displayPending == nil && s.pendingVideo == nil && s.modePending == "" {
 		if entry, ok := senderPacers.Load(s.activePeer.Load()); ok {
 			age, cut, queue := entry.(*measuredPacer).bounded.state(now)
 			needIDR = cut

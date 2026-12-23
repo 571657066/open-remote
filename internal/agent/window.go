@@ -118,7 +118,7 @@ func (w *windowHost) activeInputMap() map[uint64]uint32 {
 }
 
 func (s *hostSession) prepareWindowRemote() error {
-	if !s.config.WindowRemote || s.config.ExperimentalRouteProbe ||
+	if !s.config.WindowRemote ||
 		(s.approved.Mode != sigproto.ModeControl && s.approved.Mode != sigproto.ModeView) {
 		return nil
 	}

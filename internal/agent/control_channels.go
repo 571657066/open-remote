@@ -8,7 +8,6 @@ package agent
 import (
 	"bytes"
 	"encoding/json"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -25,10 +24,6 @@ type peerDisplay struct {
 	peer    *webrtc.PeerConnection
 	message hostio.DisplayMessage
 }
-type peerRoute struct {
-	peer    *webrtc.PeerConnection
-	message hostio.RouteMessage
-}
 type peerLaunch struct {
 	peer    *webrtc.PeerConnection
 	message hostio.LaunchMessage
@@ -38,20 +33,19 @@ type controlEvents struct {
 	qualityRequests chan peerQuality
 	displayOpened   chan *webrtc.PeerConnection
 	displayRequests chan peerDisplay
-	routeRequests   chan peerRoute
 	launchRequests  chan peerLaunch
 	unlockRequests  chan peerUnlock
 }
 
 func newControlEvents() *controlEvents {
-	return &controlEvents{make(chan *webrtc.PeerConnection, 8), make(chan peerQuality, 8), make(chan *webrtc.PeerConnection, 8), make(chan peerDisplay, 8), make(chan peerRoute, 32), make(chan peerLaunch, 8), make(chan peerUnlock, 8)}
+	return &controlEvents{make(chan *webrtc.PeerConnection, 8), make(chan peerQuality, 8), make(chan *webrtc.PeerConnection, 8), make(chan peerDisplay, 8), make(chan peerLaunch, 8), make(chan peerUnlock, 8)}
 }
 
 type hostControls struct {
-	quality, display, route, launch, clipboard, cursor, unlock *webrtc.DataChannel
-	cursorRequested                                            atomic.Bool
-	lastCursorPNG                                              []byte // Owned by the session loop.
-	lastCursorFull                                             time.Time
+	quality, display, launch, clipboard, cursor, unlock *webrtc.DataChannel
+	cursorRequested                                     atomic.Bool
+	lastCursorPNG                                       []byte // Owned by the session loop.
+	lastCursorFull                                      time.Time
 }
 
 func (c *hostControls) forwardCursor(data []byte) bool {
@@ -86,18 +80,7 @@ func (c *hostControls) forwardCursor(data []byte) bool {
 	return true
 }
 
-func hasTURN(approved sigproto.Message) bool {
-	for _, server := range approved.ICEServers {
-		for _, url := range server.URLs {
-			if strings.HasPrefix(strings.ToLower(url), "turn:") || strings.HasPrefix(strings.ToLower(url), "turns:") {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func createHostControls(pc *webrtc.PeerConnection, approved sigproto.Message, events *eventWriter, input *inputGate, active *atomic.Pointer[webrtc.PeerConnection], files *sessionFiles, notice *controlEvents, routeProbe bool) (*hostControls, error) {
+func createHostControls(pc *webrtc.PeerConnection, approved sigproto.Message, events *eventWriter, input *inputGate, active *atomic.Pointer[webrtc.PeerConnection], files *sessionFiles, notice *controlEvents) (*hostControls, error) {
 	if files != nil {
 		if err := bindFileChannel(pc, files, events); err != nil {
 			return nil, err
@@ -238,23 +221,6 @@ func createHostControls(pc *webrtc.PeerConnection, approved sigproto.Message, ev
 			}
 			select {
 			case notice.unlockRequests <- peerUnlock{pc, request}:
-			default:
-			}
-		})
-	}
-	if routeProbe && hasTURN(approved) {
-		route, e := pc.CreateDataChannel("route-v1", nil)
-		if e != nil {
-			return nil, e
-		}
-		c.route = route
-		route.OnMessage(func(data webrtc.DataChannelMessage) {
-			var m hostio.RouteMessage
-			if !data.IsString || len(data.Data) > hostio.RouteMaxMessage || json.Unmarshal(data.Data, &m) != nil {
-				return
-			}
-			select {
-			case notice.routeRequests <- peerRoute{pc, m}:
 			default:
 			}
 		})

@@ -44,6 +44,20 @@ func reportLatest(mu *sync.Mutex, reports chan int, current func() int) {
 	}
 }
 
+type peerState struct {
+	peer  *webrtc.PeerConnection
+	state webrtc.PeerConnectionState
+}
+
+func watchPeer(ctx context.Context, pc *webrtc.PeerConnection, states chan<- peerState) {
+	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
+		select {
+		case states <- peerState{pc, state}:
+		case <-ctx.Done():
+		}
+	})
+}
+
 func peerSettings(loopback bool) webrtc.SettingEngine {
 	settings := webrtc.SettingEngine{}
 	rtc.ConfigureSettings(&settings, loopback, false, hostio.ClipboardWireMax)
@@ -153,7 +167,7 @@ func newSender(loopback, loopbackOnly bool, approved sigproto.Message, profile s
 		rtc.ConfigureNomination(&settings, approved, approved.Account)
 		// Without negotiated restart, Pion otherwise waits two seconds even
 		// when a working relay is the only valid pair. Leave restart, display
-		// and forced-relay (including route-switch) settings unchanged.
+		// and forced-relay settings unchanged.
 		if !approved.ICERestart && !approved.RelayOnly && (approved.Mode == sigproto.ModeControl || approved.Mode == sigproto.ModeView) {
 			settings.SetRelayAcceptanceMinWait(150 * time.Millisecond)
 		}

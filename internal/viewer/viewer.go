@@ -254,13 +254,11 @@ func RunWithCodecs(ctx context.Context, origin string, includeLoopback bool, cod
 	return err
 }
 
-// RunLoopbackExperiment is used only by the synthetic native harness. The
-// ordinary viewer entry point never enables route transactions, and this
-// variant refuses DNS names and non-loopback origins.
-func RunLoopbackExperiment(ctx context.Context, origin string, input io.Reader, out io.Writer) error {
+// RunLoopback limits signaling, relay and ICE candidates to local endpoints.
+func RunLoopback(ctx context.Context, origin string, input io.Reader, out io.Writer) error {
 	u, err := url.Parse(origin)
 	if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.Port() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
-		return fmt.Errorf("实验查看器仅允许隔离的 IPv4 loopback 信令")
+		return fmt.Errorf("本地查看器仅允许 IPv4 回环信令")
 	}
 	writer := &output{writer: out}
 	err = runWithCodecs(ctx, origin, true, DecodableCodecs, input, writer, true)
@@ -268,10 +266,6 @@ func RunLoopbackExperiment(ctx context.Context, origin string, input io.Reader, 
 		writer.event(Event{Kind: "error", Error: err.Error()})
 	}
 	return err
-}
-
-func runWithRouteProbe(ctx context.Context, origin string, includeLoopback bool, input io.Reader, out *output, allowProbe bool) error {
-	return runWithCodecs(ctx, origin, includeLoopback, DecodableCodecs, input, out, allowProbe)
 }
 
 type viewerSession struct {
@@ -283,28 +277,26 @@ type viewerSession struct {
 
 	ctx             context.Context
 	includeLoopback bool
-	allowProbe      bool
+	loopbackOnly    bool
 	out             *output
 	accepted        sigproto.Message
 
-	commands      <-chan Command
-	signals       <-chan sigproto.Message
-	remoteEnded   atomic.Bool
-	endReason     atomic.Pointer[signalingError]
-	recovery      rtc.Recovery
-	mobile        *mobileHandoff
-	watchPath     <-chan time.Time
-	initial       initialCandidates
-	pc            *webrtc.PeerConnection
-	peers         []*webrtc.PeerConnection
-	states        chan viewerPeerState
-	opens         chan peerChannel
-	routeMessages chan viewerRouteMessage
-	fileReplies   chan filetransfer.Message
-	routeFrames   chan viewerRouteFrame
-	meters        *videoCounters
-	mediaOutput   *routeMedia
-	frameClock    frameClock
+	commands    <-chan Command
+	signals     <-chan sigproto.Message
+	remoteEnded atomic.Bool
+	endReason   atomic.Pointer[signalingError]
+	recovery    rtc.Recovery
+	mobile      *mobileHandoff
+	watchPath   <-chan time.Time
+	initial     initialCandidates
+	pc          *webrtc.PeerConnection
+	peers       []*webrtc.PeerConnection
+	states      chan viewerPeerState
+	opens       chan peerChannel
+	fileReplies chan filetransfer.Message
+	meters      *videoCounters
+	mediaOutput *routeMedia
+	frameClock  frameClock
 
 	displayMu            sync.Mutex
 	displayList          hostio.DisplayMessage
@@ -313,7 +305,6 @@ type viewerSession struct {
 	displayPendingTarget string
 	displayEpoch         string
 	displaySeen          bool
-	routeEpoch           string // Owned by the session loop, independent of displayEpoch.
 
 	color            colorViewer
 	fec              *fecReceiver
@@ -341,16 +332,9 @@ type viewerSession struct {
 	previousLost     int64
 	uploading        bool
 	uploadDone       chan error
-
-	probe        *viewerRouteProbe
-	seenProbeIDs map[string]bool
-	probeTimeout <-chan time.Time
-	probeResults chan viewerStageResult
-	probeVideo   chan viewerStageResult
 }
 
 func (s *viewerSession) close() {
-	s.cleanupProbe()
 	if s.deadline != nil {
 		s.deadline.Stop()
 	}
@@ -363,8 +347,7 @@ func (s *viewerSession) close() {
 	}
 }
 
-// allowProbe is only enabled by isolated tests; native entry points use run.
-func runWithCodecs(ctx context.Context, origin string, includeLoopback bool, codecs []string, input io.Reader, out *output, allowProbe bool) error {
+func runWithCodecs(ctx context.Context, origin string, includeLoopback bool, codecs []string, input io.Reader, out *output, loopbackOnly bool) error {
 	if len(codecs) == 0 {
 		codecs = DecodableCodecs
 	}
@@ -427,7 +410,7 @@ func runWithCodecs(ctx context.Context, origin string, includeLoopback bool, cod
 	dial := setup
 	cancelDial := func() {}
 	lan := sigclient.LocalCapability(origin, join.Token)
-	mobileAccount := account && !display && !allowProbe && !lan
+	mobileAccount := account && !display && !loopbackOnly && !lan
 	handoff := mobileAccount && join.Handoff
 	resumeHandoff := mobileAccount && join.ResumeHandoff
 	if account && !display && !handoff {
@@ -452,7 +435,7 @@ func runWithCodecs(ctx context.Context, origin string, includeLoopback bool, cod
 		if handoff {
 			return sigclient.DialHandoff(setup, origin, join.Token, join.NetworkHandle, startupStage)
 		}
-		if account && !display && !allowProbe && !lan && join.NetworkHandle != 0 {
+		if account && !display && !loopbackOnly && !lan && join.NetworkHandle != 0 {
 			return sigclient.DialInitial(dial, origin, join.Token, join.NetworkHandle, startupStage)
 		}
 		return sigclient.DialAuthorized(dial, origin, "controller", join.Token)
@@ -477,7 +460,7 @@ func runWithCodecs(ctx context.Context, origin string, includeLoopback bool, cod
 		Kind:             "join",
 		Trickle:          mobileAccount,
 		Handoff:          resumeHandoff,
-		ICERestart:       !allowProbe && !display,
+		ICERestart:       !loopbackOnly && !display,
 		Code:             join.Code,
 		Target:           join.Target,
 		DisplayID:        join.DisplayID,
@@ -530,8 +513,8 @@ func runWithCodecs(ctx context.Context, origin string, includeLoopback bool, cod
 	if join.RelayOnly && !accepted.RelayOnly {
 		return fmt.Errorf("信令服务器不支持指定安全中转")
 	}
-	if allowProbe && !sigproto.OnlyLoopbackTURN(accepted.ICEServers) {
-		return fmt.Errorf("实验查看器仅允许 loopback TURN")
+	if loopbackOnly && !sigproto.OnlyLoopbackTURN(accepted.ICEServers) {
+		return fmt.Errorf("本地查看器仅允许回环中继")
 	}
 	if (display && (accepted.Mode != sigproto.ModeDisplay || accepted.Audio || accepted.Clipboard || accepted.Files)) ||
 		(!display && accepted.Mode != sigproto.ModeView && (accepted.Mode != sigproto.ModeControl || join.Mode != sigproto.ModeControl)) {
@@ -543,32 +526,27 @@ func runWithCodecs(ctx context.Context, origin string, includeLoopback bool, cod
 	out.event(Event{Kind: "accepted", State: "negotiating", Mode: accepted.Mode, Profile: accepted.Profile, Audio: accepted.Audio, Files: accepted.Files, Clipboard: accepted.Clipboard})
 	s := &viewerSession{
 		origin:              origin,
-		multiScreen:         multiScreenViewer{enabled: join.MultiScreen && !allowProbe && (accepted.Mode == sigproto.ModeControl || accepted.Mode == sigproto.ModeView)},
-		windowRemote:        windowRemoteViewer{enabled: join.WindowRemote && !allowProbe && (accepted.Mode == sigproto.ModeControl || accepted.Mode == sigproto.ModeView)},
+		multiScreen:         multiScreenViewer{enabled: join.MultiScreen && !loopbackOnly && (accepted.Mode == sigproto.ModeControl || accepted.Mode == sigproto.ModeView)},
+		windowRemote:        windowRemoteViewer{enabled: join.WindowRemote && !loopbackOnly && (accepted.Mode == sigproto.ModeControl || accepted.Mode == sigproto.ModeView)},
 		observeStreamHealth: join.ObserveStreamHealth && (accepted.Mode == sigproto.ModeControl || accepted.Mode == sigproto.ModeView),
 		receiveTiming:       join.ReceiveTiming,
 
-		canRejoin:       account && !display && !allowProbe && !lan,
+		canRejoin:       account && !display && !loopbackOnly && !lan,
 		nativeCodecs:    codecs,
 		ctx:             ctx,
 		startupStage:    startupStage,
 		observeStartup:  join.ObserveStartup,
 		includeLoopback: includeLoopback,
-		allowProbe:      allowProbe,
+		loopbackOnly:    loopbackOnly,
 		out:             out,
 		accepted:        accepted,
 		commands:        commands,
 		states:          make(chan viewerPeerState, 16),
 		opens:           make(chan peerChannel, 16),
-		routeMessages:   make(chan viewerRouteMessage, 32),
 		fileReplies:     make(chan filetransfer.Message, 4),
-		routeFrames:     make(chan viewerRouteFrame, 8),
 		meters:          &videoCounters{},
 		channels:        make(map[string]*webrtc.DataChannel),
 		uploadDone:      make(chan error, 1),
-		seenProbeIDs:    make(map[string]bool),
-		probeResults:    make(chan viewerStageResult),
-		probeVideo:      make(chan viewerStageResult, 1),
 	}
 	defer rtc.BeginWirelessMedia()()
 	defer s.close()
@@ -582,8 +560,8 @@ func runWithCodecs(ctx context.Context, origin string, includeLoopback bool, cod
 		return err
 	}
 	startupStage("offer_received")
-	if allowProbe && !hostio.LoopbackRouteSDP(offer.SDP) {
-		return fmt.Errorf("实验连接仅允许 loopback 候选")
+	if loopbackOnly && !hostio.LoopbackRouteSDP(offer.SDP) {
+		return fmt.Errorf("本地连接仅允许回环候选")
 	}
 
 	s.multiScreen.enabled = s.multiScreen.enabled && hostio.SupportsMultiScreen(offer.SDP)
@@ -619,7 +597,7 @@ func runWithCodecs(ctx context.Context, origin string, includeLoopback bool, cod
 		defer s.closeMobile()
 	}
 	s.recovery.Mobile = accepted.Handoff
-	s.recovery.Init(ctx, accepted.ICERestart && !allowProbe && !display, func(msg sigproto.Message) error {
+	s.recovery.Init(ctx, accepted.ICERestart && !loopbackOnly && !display, func(msg sigproto.Message) error {
 		writeCtx, stop := context.WithTimeout(ctx, 3*time.Second)
 		defer stop()
 		if s.mobile != nil {
@@ -638,7 +616,7 @@ func runWithCodecs(ctx context.Context, origin string, includeLoopback bool, cod
 
 func (s *viewerSession) createInitialPeer() error {
 	se := webrtc.SettingEngine{}
-	rtc.ConfigureSettings(&se, s.includeLoopback, s.allowProbe, hostio.ClipboardWireMax)
+	rtc.ConfigureSettings(&se, s.includeLoopback, s.loopbackOnly, hostio.ClipboardWireMax)
 	rtc.ConfigureRestartChecks(&se, s.accepted.ICERestart)
 	rtc.ConfigureNomination(&se, s.accepted, s.canRejoin)
 	if s.accepted.Handoff {
@@ -710,11 +688,6 @@ func (s *viewerSession) createInitialPeer() error {
 		if s.startupStage != nil {
 			s.startupStage("first_encoded_frame_received")
 		}
-	}, liveFrame: func(peer *webrtc.PeerConnection, id, phase string, data []byte) {
-		select {
-		case s.routeFrames <- viewerRouteFrame{peer, id, phase, append([]byte(nil), data...)}:
-		default:
-		}
 	}, displayFrame: func(id string) {
 		s.observedDisplayFrame(id, 0)
 	}, allowDisplayFrame: func(id string) bool {
@@ -779,9 +752,6 @@ func (s *viewerSession) answerInitialPeer(setup context.Context, offerSDP string
 
 func (s *viewerSession) handlePeerState(st viewerPeerState) (bool, error) {
 	if st.peer != s.pc {
-		if err := s.handleRoutePeerState(st); err != nil {
-			return true, err
-		}
 		return false, nil
 	}
 	switch st.state {
@@ -816,9 +786,6 @@ func (s *viewerSession) handlePeerState(st viewerPeerState) (bool, error) {
 		if s.remoteEnded.Load() {
 			return true, nil
 		}
-		if s.probe != nil && st.state == webrtc.PeerConnectionStateFailed {
-			return true, fmt.Errorf("旧连接在切换期间中断，路由状态未知")
-		}
 		if s.accepted.Mode == sigproto.ModeDisplay || !s.startupConnected {
 			s.awaitRemoteEnd(300 * time.Millisecond)
 			if !s.startupConnected && sigproto.DirectOnly(s.accepted) {
@@ -838,9 +805,6 @@ func (s *viewerSession) handlePeerState(st viewerPeerState) (bool, error) {
 		}
 		return err != nil, err
 	case webrtc.PeerConnectionStateClosed:
-		if s.probe != nil {
-			return true, fmt.Errorf("旧连接在切换期间断开，路由状态未知")
-		}
 		// The media connection can close just before the reason arrives.
 		s.awaitRemoteEnd(300 * time.Millisecond)
 		return true, nil
@@ -850,7 +814,6 @@ func (s *viewerSession) handlePeerState(st viewerPeerState) (bool, error) {
 
 func (s *viewerSession) handleChannelOpen(opened peerChannel) {
 	if opened.peer != s.pc {
-		s.handleRouteChannelOpen(opened)
 		return
 	}
 	dc := opened.channel
@@ -1097,23 +1060,12 @@ func (s *viewerSession) loop() error {
 			if s.handleCommand(cmd, ok) {
 				return nil
 			}
-		case incoming := <-s.routeMessages:
-			s.handleRouteMessage(incoming)
-		case result := <-s.probeResults:
-			s.handleProbeStageResult(result)
-		case ready := <-s.probeVideo:
-			s.handleProbeVideoReady(ready)
-		case frame := <-s.routeFrames:
-			s.handleRouteFrame(frame)
-		case <-s.probeTimeout:
-			s.handleProbeTimeout()
 		case err := <-s.uploadDone:
 			s.uploading = false
 			if err != nil {
 				s.out.event(Event{Kind: "file-error", Error: err.Error()})
 			}
 		case <-s.stats.C:
-			s.tickRouteProbe()
 			s.sampleStats()
 		case <-s.initial.due:
 			if err := s.initial.apply(s.pc, s.accepted.RelayOnly); err != nil {
@@ -1181,9 +1133,6 @@ func (s *viewerSession) loop() error {
 					return fmt.Errorf("对方已结束会话或网络恢复超时")
 				}
 				return rtc.ErrSignaling
-			}
-			if s.probe != nil {
-				return fmt.Errorf("信令在切换期间结束，路由状态未知")
 			}
 			return nil
 		case <-s.deadline.C:

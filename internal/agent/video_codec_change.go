@@ -88,7 +88,7 @@ func (s *hostSession) handleCodecRequest(request hostio.QualityMessage) {
 		}
 		return
 	}
-	if !s.connected || !s.videoFormatReady || s.routeProbe != nil || s.pendingVideo != nil || s.displayPending != nil ||
+	if !s.connected || !s.videoFormatReady || s.pendingVideo != nil || s.displayPending != nil ||
 		s.pending != nil && !s.pendingAutomatic || len(s.codecOptions) == 0 {
 		s.sendCodecStateWithCode("codec-error", request.ID, "视频设置不可用或另一项切换正在进行", hostio.ErrQualityBusy)
 		return

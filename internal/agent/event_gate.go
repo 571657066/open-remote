@@ -10,8 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/pepedd864/open-remote/internal/logging"
 	"github.com/pepedd864/open-remote/internal/hostio"
+	"github.com/pepedd864/open-remote/internal/logging"
 	"github.com/pion/webrtc/v4"
 )
 
@@ -27,7 +27,6 @@ type inputGate struct {
 	windows                                          map[uint64]uint32         // eventWriter.mu
 	generation                                       atomic.Uint64
 	required                                         atomic.Value
-	route                                            atomic.Value
 	clipboardPaused                                  atomic.Bool
 	viewOnly                                         atomic.Bool
 	observe                                          atomic.Bool
@@ -52,11 +51,10 @@ func (w *eventWriter) sendInput(e Event, gate *inputGate, generation uint64) {
 
 func (w *eventWriter) sendInputLocked(e Event, gate *inputGate, generation uint64) {
 	required, _ := gate.required.Load().(string)
-	route, _ := gate.route.Load().(string)
 	if e.Input == nil ||
 		e.Input.MultiScreenEpoch != 0 && (gate.multiScreen == nil || !gate.multiScreen.AcceptsInput(*e.Input)) ||
 		e.Input.WindowEpoch != 0 && (gate.windows == nil || gate.windows[e.Input.TargetWindow] != e.Input.WindowEpoch) ||
-		e.Input.DisplayEpoch != required || e.Input.RouteEpoch != route ||
+		e.Input.DisplayEpoch != required || e.Input.RouteEpoch != "" ||
 		gate.generation.Load() != generation || (generation&1 != 0 || gate.viewOnly.Load() || gate.recovering) && e.Input.Kind != "release" {
 		if gate.observe.Load() {
 			gate.fenced.Add(1)
@@ -80,7 +78,7 @@ func (w *eventWriter) setSecondDisplayViewOnly(gate *inputGate, enabled bool) {
 		return
 	}
 	// Invalidate callbacks already waiting for the output lock. Keep the
-	// low bit reserved for the existing display and route switch fence.
+	// low bit reserved for the existing display switch fence.
 	gate.generation.Add(2)
 	if enabled {
 		release := hostio.Input{Kind: "release"}
@@ -124,7 +122,7 @@ func (w *eventWriter) sendPeerEvent(e Event, pc *webrtc.PeerConnection, active *
 	}
 }
 
-// This check shares the event output lock with route-release, so a request
+// This check shares the event output lock with input release, so a request
 // admitted before the gate closes precedes the worker's drain barrier.
 func (w *eventWriter) sendPeerClipboard(e Event, pc *webrtc.PeerConnection, active *atomic.Pointer[webrtc.PeerConnection], gate *inputGate) {
 	w.mu.Lock()
@@ -155,7 +153,7 @@ func (w *eventWriter) setWindowInput(gate *inputGate, active map[uint64]uint32) 
 }
 
 // Serialize the synthetic release with input and invalidate queued callbacks
-// on both edges, without reopening a display or route switch fence.
+// on both edges, without reopening a display switch fence.
 func (w *eventWriter) recoveryFence(gate *inputGate, recovering bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()

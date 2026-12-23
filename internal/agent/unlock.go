@@ -36,7 +36,7 @@ func (s *hostSession) handleUnlockRequest(in peerUnlock) {
 	now := time.Now()
 	u := &s.unlock
 	r := in.request
-	if s.routeProbe != nil || u.pending.peer != nil && now.Before(u.pendingUntil) {
+	if u.pending.peer != nil && now.Before(u.pendingUntil) {
 		s.sendUnlockReply(hostio.UnlockReply{ID: r.ID, Status: "busy"})
 		return
 	}

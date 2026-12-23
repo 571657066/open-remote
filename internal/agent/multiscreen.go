@@ -54,7 +54,7 @@ type multiScreenPipeline struct {
 }
 
 func (s *hostSession) prepareMultiScreen() error {
-	if !s.config.MultiScreen || s.config.ExperimentalRouteProbe ||
+	if !s.config.MultiScreen ||
 		(s.approved.Mode != sigproto.ModeControl && s.approved.Mode != sigproto.ModeView) {
 		return nil
 	}

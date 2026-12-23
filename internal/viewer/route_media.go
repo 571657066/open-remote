@@ -14,9 +14,7 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
-// routeMedia serializes output from the active and staged peers. A staged
-// peer cannot reach the renderer until a complete IDR has been received and
-// activation writes it before any subsequent frames from the new peer.
+// routeMedia serializes audio and video from the active peer.
 type routeMedia struct {
 	// Assembly time of the frames since the last assembleAverage (ms).
 	assembleMu    sync.Mutex
@@ -24,17 +22,7 @@ type routeMedia struct {
 	assembleCount int
 
 	mu                sync.Mutex
-	active, staged    *webrtc.PeerConnection
-	previous          *webrtc.PeerConnection
-	idr               []byte
-	stagedFrame       []byte
-	ready             chan struct{}
-	awaitLiveIDR      bool
-	awaitNative       bool
-	awaitID           string
-	awaitPhase        string
-	liveReady         chan struct{}
-	holdAudio         bool
+	active            *webrtc.PeerConnection
 	activeCodec       string
 	out               *output
 	meters            *videoCounters
@@ -44,148 +32,6 @@ type routeMedia struct {
 	firstPicture      func()
 	displayFrame      func(string)
 	allowDisplayFrame func(string) bool
-	liveFrame         func(*webrtc.PeerConnection, string, string, []byte)
-}
-
-func (m *routeMedia) prepare(pc *webrtc.PeerConnection) (<-chan struct{}, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if pc == nil || m.active == nil || pc == m.active || m.staged != nil || m.previous != nil || m.awaitLiveIDR || m.holdAudio {
-		return nil, false
-	}
-	m.staged = pc
-	m.idr = nil
-	m.ready = make(chan struct{}, 1)
-	return m.ready, true
-}
-
-func (m *routeMedia) abort(pc *webrtc.PeerConnection) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.staged == pc {
-		m.staged = nil
-		m.idr = nil
-		m.ready = nil
-	}
-}
-
-func (m *routeMedia) activate(pc *webrtc.PeerConnection, id string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if pc == nil || !hostio.ValidDisplayID(id) || m.staged != pc || len(m.idr) == 0 {
-		return false
-	}
-	// The cached IDR needs its own transaction marker so a native renderer can
-	// associate a presentation callback with this exact staged frame.
-	frame := hostio.MarkRouteFrame(m.idr, id, "staged")
-	if !m.writeVideo(frame) {
-		return false
-	}
-	m.stagedFrame = frame
-	m.previous, m.active = m.active, pc
-	// The staged peer omitted intervening P-frames. Wait for a fresh IDR
-	// before forwarding live deltas, which could reference those lost frames.
-	m.awaitLiveIDR = true
-	m.awaitNative = false
-	m.awaitID, m.awaitPhase = id, "commit"
-	m.holdAudio = true
-	m.liveReady = make(chan struct{})
-	m.staged = nil
-	m.idr = nil
-	m.ready = nil
-	return true
-}
-
-// retryStaged reoffers the exact cached IDR only while the transaction is
-// waiting for its native presentation. The session loop controls the retry
-// cadence and calls stagedDisplayed on the matching native ACK.
-func (m *routeMedia) retryStaged(pc *webrtc.PeerConnection, id string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if pc == nil || pc != m.active || m.previous == nil || id != m.awaitID || m.awaitPhase != "commit" || len(m.stagedFrame) == 0 {
-		return false
-	}
-	return m.writeVideo(m.stagedFrame)
-}
-
-func (m *routeMedia) stagedDisplayed(pc *webrtc.PeerConnection, id string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if pc == nil || pc != m.active || m.previous == nil || id != m.awaitID || m.awaitPhase != "commit" || len(m.stagedFrame) == 0 {
-		return false
-	}
-	m.stagedFrame = nil
-	return true
-}
-
-// rollback keeps the old peer available until both sides confirm the switch.
-// The caller must request a new IDR on the restored peer before expecting
-// video to resume; deltas may depend on frames skipped during the handoff.
-func (m *routeMedia) rollback(pc *webrtc.PeerConnection, id string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if pc == nil || !hostio.ValidDisplayID(id) || m.previous != pc || m.awaitID != id {
-		return false
-	}
-	m.active, m.previous = pc, nil
-	m.stagedFrame = nil
-	m.awaitLiveIDR = true
-	m.awaitNative = false
-	m.awaitID, m.awaitPhase = id, "rollback"
-	m.holdAudio = true
-	m.liveReady = make(chan struct{})
-	return true
-}
-
-// rollbackPrepared handles a rollback before the staged peer was activated.
-// Even though the old peer was still active, it waits for the transaction's
-// fresh marked IDR and native confirmation before audio is resumed.
-func (m *routeMedia) rollbackPrepared(pc *webrtc.PeerConnection, id string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if pc == nil || !hostio.ValidDisplayID(id) || m.active != pc || m.previous != nil || m.awaitLiveIDR {
-		return false
-	}
-	m.staged, m.idr, m.ready = nil, nil, nil
-	m.stagedFrame = nil
-	m.awaitLiveIDR, m.holdAudio = true, true
-	m.awaitNative = false
-	m.awaitID, m.awaitPhase = id, "rollback"
-	m.liveReady = make(chan struct{})
-	return true
-}
-
-func (m *routeMedia) finishRollback(pc *webrtc.PeerConnection, id string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if pc == nil || m.active != pc || m.previous != nil || m.awaitLiveIDR || m.awaitNative || !m.holdAudio || m.awaitID != id || m.awaitPhase != "rollback" {
-		return false
-	}
-	m.holdAudio = false
-	return true
-}
-
-// liveFrameReady closes when the matching fresh IDR has been forwarded to
-// the output. It does not mean that a native decoder has displayed it.
-// Capture the channel before a possible rollback replaces the phase.
-func (m *routeMedia) liveFrameReady(pc *webrtc.PeerConnection, id, phase string) <-chan struct{} {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if pc == nil || pc != m.active || id != m.awaitID || phase != m.awaitPhase {
-		return nil
-	}
-	return m.liveReady
-}
-
-func (m *routeMedia) finalize(pc *webrtc.PeerConnection) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if pc == nil || m.active != pc || m.previous == nil || m.awaitLiveIDR || m.awaitNative {
-		return false
-	}
-	m.previous = nil
-	m.holdAudio = false
-	return true
 }
 
 func (m *routeMedia) videoAV1(pc *webrtc.PeerConnection, format [8]byte, data []byte, first ...time.Time) {
@@ -213,74 +59,32 @@ func (m *routeMedia) video(pc *webrtc.PeerConnection, data []byte) {
 func (m *routeMedia) videoForCodec(pc *webrtc.PeerConnection, codec string, data []byte, first ...time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if pc == nil {
+	if pc == nil || pc != m.active {
 		return
 	}
-	switch pc {
-	case m.active:
-		if codec != "" && m.activeCodec != "" && m.activeCodec != codec {
+	if codec != "" && m.activeCodec != "" && m.activeCodec != codec {
+		return
+	}
+	picture := hasPictureNAL(data)
+	if picture {
+		if m.meters.frames.Add(1) == 1 && m.firstPicture != nil {
+			m.firstPicture()
+		}
+	}
+	m.meters.bytes.Add(uint64(len(data)))
+	if m.clock != nil {
+		m.clock.mapFrame(pc, data, time.Now())
+	}
+	if picture {
+		id := hostio.DisplayFrameID(data)
+		if m.allowDisplayFrame != nil && !m.allowDisplayFrame(id) {
 			return
 		}
-		// Count each complete access unit received from the active peer once,
-		// before display gating. Locally reoffered cached IDRs never pass here.
-		// Inactive peers are excluded, so this is encoded video payload rather
-		// than combined wire usage during a parallel-route handoff.
-		if hasPictureNAL(data) {
-			if m.meters.frames.Add(1) == 1 && m.firstPicture != nil {
-				m.firstPicture()
-			}
+		if m.writeVideoSample(hostio.Video, data, first) && id != "" && m.displayFrame != nil {
+			m.displayFrame(id)
 		}
-		m.meters.bytes.Add(uint64(len(data)))
-		if m.awaitNative {
-			id, phase := hostio.RouteFrameID(data)
-			if hostio.ContainsIDR(data) && id == m.awaitID && phase == m.awaitPhase && m.writeVideo(data) && m.liveFrame != nil {
-				m.liveFrame(pc, id, phase, data)
-			}
-			return
-		}
-		matched := false
-		if m.awaitLiveIDR {
-			id, phase := hostio.RouteFrameID(data)
-			if !hostio.ContainsIDR(data) || id != m.awaitID || phase != m.awaitPhase {
-				return
-			}
-			matched = true
-		}
-		// Staged IDRs, retries and transition frames must not be measured.
-		if !m.awaitLiveIDR && m.previous == nil && m.clock != nil {
-			m.clock.mapFrame(pc, data, time.Now())
-		}
-		written := false
-		if !m.awaitLiveIDR && m.previous == nil && hasPictureNAL(data) {
-			id := hostio.DisplayFrameID(data)
-			if m.allowDisplayFrame != nil && !m.allowDisplayFrame(id) {
-				return
-			}
-			written = m.writeVideoSample(hostio.Video, data, first)
-			if written && id != "" && m.displayFrame != nil {
-				m.displayFrame(id)
-			}
-		} else {
-			written = m.writeVideo(data)
-		}
-		if written && matched {
-			m.awaitLiveIDR = false
-			m.awaitNative = true
-			if m.liveReady != nil {
-				close(m.liveReady)
-			}
-			if m.liveFrame != nil {
-				m.liveFrame(pc, m.awaitID, m.awaitPhase, data)
-			}
-		}
-	case m.staged:
-		if hostio.ContainsIDR(data) {
-			m.idr = append(m.idr[:0], data...)
-			select {
-			case m.ready <- struct{}{}:
-			default:
-			}
-		}
+	} else {
+		m.writeVideo(data)
 	}
 }
 
@@ -317,28 +121,15 @@ func (m *routeMedia) writeVideoSample(kind byte, data []byte, first []time.Time)
 	return true
 }
 
-// nativeDisplayed opens the live video gate only after the native renderer
-// acknowledges the matching marked IDR, not merely after Go emitted it.
-func (m *routeMedia) nativeDisplayed(pc *webrtc.PeerConnection, id, phase string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if pc == nil || m.active != pc || !m.awaitNative || m.awaitLiveIDR || id != m.awaitID || phase != m.awaitPhase {
-		return false
-	}
-	m.awaitNative = false
-	return true
-}
-
 func (m *routeMedia) audio(pc *webrtc.PeerConnection, data []byte) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if pc != nil && pc == m.active && !m.holdAudio {
+	if pc != nil && pc == m.active {
 		m.out.write(hostio.Audio, data)
 	}
 }
 
-// withActive also fences data-channel callbacks against a concurrent media
-// handoff, so an old reply cannot appear after the new peer becomes active.
+// Only forward data from the active peer.
 func (m *routeMedia) withActive(pc *webrtc.PeerConnection, apply func()) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -347,7 +138,7 @@ func (m *routeMedia) withActive(pc *webrtc.PeerConnection, apply func()) {
 	}
 }
 
-// Caller holds mu, which also prevents old-peer output after activation.
+// Caller holds mu.
 func (m *routeMedia) writeVideo(data []byte) bool {
 	if m.out.write(hostio.Video, data) != nil {
 		return false

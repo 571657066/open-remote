@@ -66,7 +66,7 @@ func writeSenderSample(pc *webrtc.PeerConnection, track *webrtc.TrackLocalStatic
 }
 
 func (s *hostSession) updateSender(now time.Time) {
-	if s.config.bitrateReportsForTest != nil || !s.connected || s.recovery.Timeout != nil {
+	if !s.connected || s.recovery.Timeout != nil {
 		return
 	}
 	pc := s.activePeer.Load()
@@ -100,8 +100,7 @@ func (s *hostSession) updateSender(now time.Time) {
 		target = max(hostio.MinVideoBitrate, target-sum)
 	}
 	if !s.videoFormatReady || target <= 0 || s.pending != nil ||
-		s.pendingVideo != nil || s.modePending != "" || s.codecChange != nil || s.displayPending != nil ||
-		s.routeProbe != nil {
+		s.pendingVideo != nil || s.modePending != "" || s.codecChange != nil || s.displayPending != nil {
 		return
 	}
 	s.adaptSender(now, target, ceiling, age, stats, measured)
