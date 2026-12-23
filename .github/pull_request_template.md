@@ -21,4 +21,4 @@ List platforms, steps, results and gaps. Identify controller and host separately
 
 <!-- 如有配置迁移、协议变化或新增权限，请说明影响。新增依赖或素材请列出来源、许可，并按需更新 THIRD_PARTY.md。
 Describe any migration, protocol or permission changes. Credit new dependencies or assets, list licenses and update THIRD_PARTY.md as needed.
-See CONTRIBUTING.md for the CPAL-1.0 contribution terms. -->
+See CONTRIBUTING.md for the GPL-3.0-only contribution terms. -->

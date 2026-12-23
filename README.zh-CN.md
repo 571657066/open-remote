@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/pepedd864/open-remote-releases/releases/latest"><img src="https://img.shields.io/github/v/release/pepedd864/open-remote-releases?label=release" alt="最新版本"></a>
   <a href="https://github.com/pepedd864/open-remote/actions/workflows/ci.yml"><img src="https://github.com/pepedd864/open-remote/actions/workflows/ci.yml/badge.svg" alt="CI 状态"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-CPAL--1.0-blue" alt="许可证：CPAL-1.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="许可证：GPL-3.0-only"></a>
 </p>
 
 <p align="center">
@@ -281,8 +281,8 @@ Windows 和 Linux 的 FFmpeg SDK、移动端核心库、网页构建和测试环
 
 ## 许可证
 
-OpenRemote 的原创部分采用 [Common Public Attribution License 1.0](LICENSE)（CPAL-1.0），允许个人和商业使用、修改及分发。
+OpenRemote 的原创部分采用 [GNU 通用公共许可证第 3 版](LICENSE)（GPL-3.0-only），允许个人和商业使用、修改及分发。此前按其他许可取得的版本仍适用当时的条款。
 
-无论是原版还是修改版，分发软件或通过网络向他人提供软件服务时，均应按许可证要求向相应用户提供受 CPAL 保护的对应源码，并保留指定署名。具体条款见 [LICENSE](LICENSE)（第 3、14、15 条及附录 B）和 [NOTICE](NOTICE)。另可参阅[再分发检查清单](docs/open-source-release.md)。
+分发时请保留版权和 [NOTICE](NOTICE) 中的作者署名。分发修改版时，请标明修改及日期，并按 GPLv3 许可整个受覆盖作品。分发二进制文件时，须按第 6 条提供与实际构建匹配的完整对应源码。仅通过网络与用户交互、未向用户传送程序副本时，不会仅因此触发源码提供义务。向浏览器发送的客户端代码需单独判断。详见[再分发检查清单](docs/open-source-release.md)。
 
 第三方组件沿用各自的许可证，见 [THIRD_PARTY.md](THIRD_PARTY.md)。

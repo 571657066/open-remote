@@ -42,7 +42,10 @@ jobs:
           go build -mod=readonly -o "$dir/open-remote" ./cmd/open-remote
           "$dir/open-remote" version
           "$dir/open-remote" licenses > "$dir/licenses.txt"
-          grep -Fq 'Common Public Attribution License' "$dir/licenses.txt"
+          grep -Fq 'GNU GENERAL PUBLIC LICENSE' "$dir/licenses.txt"
+          grep -Fq 'Version 3, 29 June 2007' "$dir/licenses.txt"
+          grep -Fq 'GPL-3.0-only' "$dir/licenses.txt"
+          cmp LICENSE packages/openremote_native/LICENSE
           "$dir/open-remote" signal -listen=127.0.0.1:18080 -account-dir="$dir/accounts" &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT

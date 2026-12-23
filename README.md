@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/pepedd864/open-remote-releases/releases/latest"><img src="https://img.shields.io/github/v/release/pepedd864/open-remote-releases?label=release" alt="Latest release"></a>
   <a href="https://github.com/pepedd864/open-remote/actions/workflows/ci.yml"><img src="https://github.com/pepedd864/open-remote/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-CPAL--1.0-blue" alt="License: CPAL-1.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License: GPL-3.0-only"></a>
 </p>
 
 <p align="center">
@@ -281,8 +281,8 @@ When reporting a bug, include the app version and operating system of both devic
 
 ## License
 
-The original portions of OpenRemote are licensed under the [Common Public Attribution License 1.0](LICENSE) (CPAL-1.0). You may use, modify and distribute them, including commercially.
+The original portions of OpenRemote are licensed under the [GNU General Public License, version 3 only](LICENSE) (GPL-3.0-only). Commercial use, modification and redistribution are permitted. Earlier copies retain the terms under which they were received.
 
-If you distribute the original or a modified version, or make either available to others over a network, provide the corresponding CPAL-covered source to those users and retain the required attribution. See [LICENSE](LICENSE) (sections 3, 14 and 15 and Exhibit B), [NOTICE](NOTICE) and the [redistribution checklist](docs/open-source-release.md).
+Preserve copyright notices and the author attribution specified in [NOTICE](NOTICE). When distributing a modified version, mark changes and dates and license the entire covered work under GPLv3. When distributing binaries, provide complete Corresponding Source for the actual build under section 6. Network interaction alone, without transfer of a copy, does not trigger this requirement. Assess code delivered to browsers separately. See the [redistribution checklist](docs/open-source-release.md).
 
 Third-party components keep their own licenses. See [THIRD_PARTY.md](THIRD_PARTY.md).

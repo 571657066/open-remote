@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-OpenRemote's original portions use [CPAL-1.0](LICENSE). The notices below
+OpenRemote's original portions use [GPL-3.0-only](LICENSE). The notices below
 apply independently to the indicated upstream components, including portions
 of mixed files. Only some platforms ship each component. The client presents
 local notices under About → Licenses and credits. The command

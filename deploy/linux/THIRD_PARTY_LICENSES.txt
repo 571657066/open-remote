@@ -1,7 +1,7 @@
 Open Remote Linux Host — Third-Party Software Notices and Licenses
 ==================================================================
 
-This distribution of Open Remote Linux Host uses OpenRemote under CPAL-1.0 (run the open-remote binary with
+This distribution of Open Remote Linux Host uses OpenRemote under GPL-3.0-only (run the open-remote binary with
 "licenses" for the license and source location), permissive open-source
 components (MIT / BSD / Apache-2.0 / ISC / zlib) and LGPL v2.1+ FFmpeg loaded
 dynamically as shared libraries. No GPL components (such as libx264) are linked
