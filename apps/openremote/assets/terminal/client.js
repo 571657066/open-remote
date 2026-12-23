@@ -102,8 +102,6 @@
   window.addEventListener('resize', scheduleResize);
   let joiner, modifiers = {};
   const appearance = {font:'JetBrains', size:14, theme:'black', cursor:'block', liga:false};
-  // The standalone Bench reads these without inspecting Flutter widgets.
-  const status = window.terminalStatus = {};
 
   // xterm splits runs at cell boundaries. Only join punctuation, never
   // characters whose terminal column width can differ from UTF-16 length.
@@ -432,7 +430,6 @@
     if(r.id!==id || !term)return;
     const gen=generation, changed=writer!==!!r.writer || ended!==!!r.ended;
     writer=!!r.writer; ended=!!r.ended;
-    status.role=ended?'已结束 · 只读':writer?'可输入':'只读';
     if(changed || r.reset) cancelTouch?.();
     if(hydrating){
       if(r.reset){pendingChunks=[];replayEnd=Math.min(r.end,r.offset);}
@@ -508,7 +505,7 @@
   }
   window.receive=r=>{
     switch(r.kind){
-      case 'connected': online=true;status.route=r.route;break;
+      case 'connected': online=true;break;
       case 'offline':
         cancelTouch?.();
         online=false;writer=false;keyboardRequested=false;clearTimeout(polling);
@@ -522,7 +519,7 @@
         generation++;clearTimeout(polling);observer?.disconnect();term?.dispose();
         term=null;id=null;writer=false;ended=false;history=false;
         hydrating=false;pendingChunks=[];sentCols=0;sentRows=0;fitted=false;
-        modifiers={};status.role=null;
+        modifiers={};
         el('screen').classList.remove('hydrating');
         el('screen').replaceChildren();break;
       case 'resize':scheduleResize();break;

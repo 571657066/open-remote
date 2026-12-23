@@ -47,7 +47,7 @@ type fecStreamReceiver struct {
 
 // fecReceiver reconstructs missing video RTP packets from "fec-v1" XOR parity
 // messages and injects recovered packets immediately (0 ms NACK wait) into
-// receiveVideoFrames. Shared by all native Go viewers (macOS/Windows/Android/iOS/bench);
+// receiveVideoFrames. Shared by all native Go viewers (macOS/Windows/Android/iOS);
 // completely inert when connected to legacy hosts that do not open "fec-v1".
 type fecReceiver struct {
 	mu      sync.Mutex

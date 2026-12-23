@@ -22,7 +22,7 @@ xcrun --sdk macosx clang "$@" -mmacosx-version-min="${MACOSX_DEPLOYMENT_TARGET:-
 codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$AWDL"
 
 GO="$(command -v go || true)"
-for candidate in /opt/homebrew/bin/go /usr/local/go/bin/go /usr/local/bin/go "$HOME/OpenRemote-Tools/go/bin/go"; do
+for candidate in /opt/homebrew/bin/go /usr/local/go/bin/go /usr/local/bin/go; do
   if [ -z "$GO" ] && [ -x "$candidate" ]; then GO="$candidate"; fi
 done
 mkdir -p "$(dirname "$OUT")"

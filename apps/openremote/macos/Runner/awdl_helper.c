@@ -42,17 +42,12 @@ struct client {
 };
 
 static os_log_t logger;
-#ifndef OPENREMOTE_AWDL_TEST
 static int ioc_fd = -1;
-#endif
 static int route_fd = -1;
 static int sig_pipe[2] = {-1, -1};
 static bool holding;
 static bool was_up;
 static bool restore_flags;
-#ifdef OPENREMOTE_AWDL_TEST
-static bool test_up = true;
-#endif
 static long long window_start;
 static int lowered_in_window;
 static unsigned long lowered_total;
@@ -71,28 +66,15 @@ static void prepare_fd(int fd) {
 }
 
 static int get_flags(short *flags) {
-#ifdef OPENREMOTE_AWDL_TEST
-    *flags = test_up ? IFF_UP : 0;
-    return 0;
-#else
     struct ifreq r;
     memset(&r, 0, sizeof r);
     strlcpy(r.ifr_name, IFNAME, sizeof r.ifr_name);
     if (ioctl(ioc_fd, SIOCGIFFLAGS, &r) < 0) return -1;
     *flags = r.ifr_flags;
     return 0;
-#endif
 }
 
 static int set_up(bool up) {
-#ifdef OPENREMOTE_AWDL_TEST
-    if (test_up != up) {
-        test_up = up;
-        puts(up ? "up" : "down");
-        fflush(stdout);
-    }
-    return 0;
-#else
     struct ifreq r;
     memset(&r, 0, sizeof r);
     strlcpy(r.ifr_name, IFNAME, sizeof r.ifr_name);
@@ -105,7 +87,6 @@ static int set_up(bool up) {
     }
     if (ioctl(ioc_fd, SIOCSIFFLAGS, &r) < 0) return errno;
     return 0;
-#endif
 }
 
 static int keep_down(void) {
@@ -140,14 +121,12 @@ static int start_hold(void) {
     lowered_total = 0;
     window_start = now_ms();
     lowered_in_window = 0;
-#ifndef OPENREMOTE_AWDL_TEST
     route_fd = socket(PF_ROUTE, SOCK_RAW, AF_UNSPEC);
     if (route_fd >= 0) {
         prepare_fd(route_fd);
     } else {
         os_log_error(logger, "can't open a routing socket: %{public}s", strerror(errno));
     }
-#endif
     holding = true;
     return keep_down();
 }
@@ -241,33 +220,12 @@ static bool serve_client(struct client *c) {
 
 static void on_signal(int sig) {
     char event = 'x';
-#ifdef OPENREMOTE_AWDL_TEST
-    if (sig == SIGUSR1) event = 'r';
-#else
     (void)sig;
-#endif
     int saved = errno;
     (void)!write(sig_pipe[1], &event, 1);
     errno = saved;
 }
 
-#ifdef OPENREMOTE_AWDL_TEST
-static int listen_at(const char *path) {
-    struct sockaddr_un a;
-    memset(&a, 0, sizeof a);
-    a.sun_family = AF_UNIX;
-    if (strlcpy(a.sun_path, path, sizeof a.sun_path) >= sizeof a.sun_path) return -1;
-    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (fd < 0) return -1;
-    unlink(path);
-    if (bind(fd, (struct sockaddr *)&a, sizeof a) < 0 || listen(fd, 8) < 0) {
-        close(fd);
-        return -1;
-    }
-    return fd;
-}
-
-#endif
 
 int main(int argc, char **argv) {
     logger = os_log_create("org.openremote.app.awdl", "helper");
@@ -275,14 +233,6 @@ int main(int argc, char **argv) {
 
     int listeners[MAX_LISTENERS];
     size_t nlisteners = 0;
-#ifdef OPENREMOTE_AWDL_TEST
-    if (geteuid() == 0 || argc != 3 || strcmp(argv[1], "--socket") != 0) return 2;
-    const char *own_path = argv[2];
-    test_up = getenv("OPENREMOTE_AWDL_TEST_DOWN") == NULL;
-    int fd = listen_at(own_path);
-    if (fd < 0) return 1;
-    listeners[nlisteners++] = fd;
-#else
     (void)argv;
     if (argc != 1 || geteuid() != 0) return 2;
     {
@@ -302,14 +252,11 @@ int main(int argc, char **argv) {
         }
         free(fds);
     }
-#endif
     for (size_t i = 0; i < nlisteners; i++) prepare_fd(listeners[i]);
 
-#ifndef OPENREMOTE_AWDL_TEST
     ioc_fd = socket(AF_INET, SOCK_DGRAM, 0);
     if (ioc_fd < 0) return 1;
     prepare_fd(ioc_fd);
-#endif
     if (pipe(sig_pipe) < 0) {
         os_log_error(logger, "can't set up: %{public}s", strerror(errno));
         return 1;
@@ -323,11 +270,6 @@ int main(int argc, char **argv) {
     sigaction(SIGTERM, &sa, NULL);
     sigaction(SIGINT, &sa, NULL);
     sigaction(SIGHUP, &sa, NULL);
-#ifdef OPENREMOTE_AWDL_TEST
-    sigaction(SIGUSR1, &sa, NULL);
-    puts("ready");
-    fflush(stdout);
-#endif
 
     long long last_activity = now_ms();
     long long last_check = last_activity;
@@ -366,14 +308,7 @@ int main(int argc, char **argv) {
             break;
         }
         if (ready > 0 && fds[0].revents) {
-#ifdef OPENREMOTE_AWDL_TEST
-            char event;
-            if (read(sig_pipe[0], &event, 1) != 1 || event == 'x') break;
-            test_up = true;
-            if (holding) keep_down();
-#else
             break;
-#endif
         }
         t = now_ms();
 
@@ -404,8 +339,5 @@ int main(int argc, char **argv) {
         }
     }
     stop_hold();
-#ifdef OPENREMOTE_AWDL_TEST
-    unlink(own_path);
-#endif
     return 0;
 }
