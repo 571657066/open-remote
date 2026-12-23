@@ -7,9 +7,27 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openremote_native/diagnostic_io.dart';
 import 'package:openremote_native/src/linux_remote.dart';
 
 void main() {
+  test('helpers exclude proxies and server credentials across namespaces', () {
+    for (final name in [
+      'HTTP_PROXY',
+      'https_proxy',
+      'All_Proxy',
+      'OPENREMOTE_HOST_KEY',
+      'OPENREMOTE_TURN_SECRET',
+      'example_host_key',
+      'Example_Turn_Secret',
+    ]) {
+      expect(shouldInheritHelperVariable(name), isFalse, reason: name);
+    }
+    for (final name in ['PATH', 'NO_PROXY', 'OPENREMOTE_HOST_CONFIG', 'EXAMPLE_HOST_KEY_FILE']) {
+      expect(shouldInheritHelperVariable(name), isTrue, reason: name);
+    }
+  });
+
   test(
     'Linux IPC handles fragmented headers, UTF-8 and consecutive packets',
     () async {

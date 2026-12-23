@@ -54,21 +54,12 @@ class _DesktopFilesProcess implements FilesProcess {
   static Future<FilesProcess> start(String command, String server) async {
     final helper = await OpenRemoteNative.helperInfo();
     if (helper == null) throw const FileHelperUnavailable();
-    const excluded = {
-      'http_proxy',
-      'https_proxy',
-      'all_proxy',
-      'openremote_host_key',
-      'openremote_turn_secret',
-      'open_uu_host_key',
-      'open_uu_turn_secret',
-    };
     final environment = {
       for (final entry in {
         ...Platform.environment,
         ...helper.environment,
       }.entries)
-        if (!excluded.contains(entry.key.toLowerCase())) entry.key: entry.value,
+        if (shouldInheritHelperVariable(entry.key)) entry.key: entry.value,
     };
     return _DesktopFilesProcess(
       await Process.start(

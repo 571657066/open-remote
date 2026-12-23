@@ -54,8 +54,8 @@ LRESULT CALLBACK DispatchProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpa
 
 // No proxy (the server is usually on the LAN) and no server secrets.
 std::vector<wchar_t> HelperEnvironment() {
-  static const wchar_t* kDropped[] = {L"OPENREMOTE_LOG_DIR", L"GOTRACEBACK", L"http_proxy", L"https_proxy", L"all_proxy", L"OPENREMOTE_HOST_KEY",
-                                      L"OPENREMOTE_TURN_SECRET", L"OPEN_UU_HOST_KEY", L"OPEN_UU_TURN_SECRET"};
+  static const wchar_t* kDropped[] = {L"OPENREMOTE_LOG_DIR", L"GOTRACEBACK",
+                                      L"http_proxy", L"https_proxy", L"all_proxy"};
   std::vector<wchar_t> block;
   wchar_t* strings = ::GetEnvironmentStringsW();
   if (!strings) return block;
@@ -65,6 +65,10 @@ std::vector<wchar_t> HelperEnvironment() {
     const std::wstring name = eq == std::wstring::npos ? entry : entry.substr(0, eq);
     bool drop = false;
     for (const wchar_t* d : kDropped) drop = drop || _wcsicmp(name.c_str(), d) == 0;
+    for (const wchar_t* suffix : {L"_HOST_KEY", L"_TURN_SECRET"}) {
+      const size_t size = wcslen(suffix);
+      if (name.size() >= size && _wcsicmp(name.c_str() + (name.size() - size), suffix) == 0) drop = true;
+    }
     if (drop) continue;
     block.insert(block.end(), entry.begin(), entry.end());
     block.push_back(L'\0');

@@ -18,6 +18,17 @@ String get desktopLogs {
   return '${state == null || state.isEmpty ? "${env['HOME']}/.local/state" : state}/openremote/logs';
 }
 
+// Child processes receive their connection settings over IPC. Exclude
+// proxy overrides and server credentials from every deployment namespace.
+bool shouldInheritHelperVariable(String name) {
+  final key = name.toLowerCase();
+  return key != 'http_proxy' &&
+      key != 'https_proxy' &&
+      key != 'all_proxy' &&
+      !key.endsWith('_host_key') &&
+      !key.endsWith('_turn_secret');
+}
+
 Map<String, String> get helperEnvironment => {
   'OPENREMOTE_LOG_DIR': desktopLogs,
   'GOTRACEBACK': 'all',

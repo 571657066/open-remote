@@ -30,8 +30,9 @@ enum RemoteHelper {
   /// and no server secrets.
   static var environment: [String: String] {
     ProcessInfo.processInfo.environment.filter {
-      !["http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "OPENREMOTE_HOST_KEY",
-        "OPENREMOTE_TURN_SECRET", "OPEN_UU_HOST_KEY", "OPEN_UU_TURN_SECRET"].contains($0.key)
+      let key = $0.key.lowercased()
+      return !["http_proxy", "https_proxy", "all_proxy"].contains(key)
+        && !key.hasSuffix("_host_key") && !key.hasSuffix("_turn_secret")
     }.merging(["GOTRACEBACK":"all","OPENREMOTE_LOG_DIR":MainThreadWatchdog.directory.path]) { _, new in new }
   }
 }

@@ -74,16 +74,7 @@ Future<Process> _start(String exe, List<String> args) async {
     includeParentEnvironment: false,
     environment: {
       for (final e in Platform.environment.entries)
-        if (!{
-          'http_proxy',
-          'https_proxy',
-          'all_proxy',
-          'openremote_host_key',
-          'openremote_turn_secret',
-          'open_uu_host_key',
-          'open_uu_turn_secret',
-        }.contains(e.key.toLowerCase()))
-          e.key: e.value,
+        if (shouldInheritHelperVariable(e.key)) e.key: e.value,
       ...helperEnvironment,
     },
   );
