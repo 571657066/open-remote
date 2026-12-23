@@ -55,12 +55,6 @@ using flutter::EncodableValue;
 
 namespace {
 
-// Rollback and same-build comparison, until the coalesced path is confirmed on a device.
-bool NotifyEveryTextureFrame() {
-  wchar_t value[2]{};
-  return ::GetEnvironmentVariableW(L"OPENREMOTE_WIN_TEXTURE_NOTIFY_EVERY_FRAME", value, 2) == 1 && value[0] == L'1';
-}
-
 // OPENREMOTE_WIN_SYNC_PRESENT=1: the decoder's thread converts for Flutter, and
 // there is no picture window.
 bool UseAsyncPresentation(VideoSurfaces* surfaces) {
@@ -359,7 +353,7 @@ class VideoTexture {
   int64_t id_ = -1;
   std::mutex mutex_;
   bool active_ = true;
-  ViewerTextureNotification notification_{!NotifyEveryTextureFrame()};
+  ViewerTextureNotification notification_{/*coalesce=*/true};
   std::vector<std::shared_ptr<RgbaFrame>> pool_;
   std::shared_ptr<RgbaFrame> latest_;
   std::shared_ptr<RgbaFrame> showing_;

@@ -123,7 +123,7 @@ final class RemoteNativeVideo {
   private static let sustainedOnly = schedulingMode == .sustained
   fileprivate static let arrivalScheduling = schedulingMode != .timed
   private var cadence = MacArrivalCadence()
-  fileprivate static let sparseSyncTest = true
+  fileprivate static let sparseSyncEnabled = true
   private var lastArrival = 0.0
   private var continuous = false
 
@@ -346,12 +346,12 @@ final class RemoteNativeVideo {
       }
     }
     latestAt = now
-    if Self.sustainedOnly || Self.sparseSyncTest {
+    if Self.sustainedOnly || Self.sparseSyncEnabled {
       if sizeChanged || frame.hdr || !visible { cadence = MacArrivalCadence() }
       if visible && !frame.hdr {
         lastArrival = CACurrentMediaTime()
         cadence.record(lastArrival)
-        if Self.sparseSyncTest && cadence.sustained && !continuous {
+        if Self.sparseSyncEnabled && cadence.sustained && !continuous {
           continuous = true
           DispatchQueue.main.async { [weak self] in self?.checkMotion() }
         }
@@ -467,8 +467,7 @@ final class RemoteNativeVideo {
     lock.lock()
     defer { lock.unlock() }
     guard surface === layer else { return }
-    // Keep the original accounting when the experiment is off. In the
-    // experiment an overdue callback must not free a newer presentation.
+    // With arrival scheduling, a late callback must not release a newer presentation.
     presentation.take(epoch: Self.arrivalScheduling ? epoch : presentation.epoch)
     if presentationRetry != nil, presentation.outstanding == 0 { scheduleLocked() }
   }
@@ -775,10 +774,10 @@ final class NativeVideoSurface: NSView {
   @objc fileprivate func updatePresentationVisibility() {
     guard RemoteNativeVideo.arrivalScheduling, let video, video.view === self else { return }
     let visible = window?.occlusionState.contains(.visible) == true && !isHiddenOrHasHiddenAncestor
-    if RemoteNativeVideo.sparseSyncTest {
+    if RemoteNativeVideo.sparseSyncEnabled {
       let display = window?.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
       let hz = display.flatMap { CGDisplayCopyDisplayMode($0)?.refreshRate } ?? 0
-      let sync = !visible || hdr || hz < 84 || (RemoteNativeVideo.sparseSyncTest && video.syncingMotion)
+      let sync = !visible || hdr || hz < 84 || (RemoteNativeVideo.sparseSyncEnabled && video.syncingMotion)
       if drawable.displaySyncEnabled != sync {
         drawable.displaySyncEnabled = sync
       }
