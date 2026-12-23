@@ -3,6 +3,8 @@
 // See LICENSE and NOTICE (GPLv3 section 7(b) attribution). No warranty.
 // Third-party materials retain their own licenses. See THIRD_PARTY.md.
 
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openremote_app/attribution.dart';
@@ -55,15 +57,11 @@ void main() {
     expect(find.textContaining('HarmonyOS Sans'), findsNothing);
     await tester.ensureVisible(find.text('Licenses and credits'));
     await tester.tap(find.text('Licenses and credits'));
-    // LicensePage shows an animated spinner while the SDK loads its notices.
-    // Exercise navigation here. The asset test verifies the individual entries.
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.byType(LicensePage), findsOneWidget);
-    expect(
-      tester.widget<LicensePage>(find.byType(LicensePage)).applicationLegalese,
-      contains('Uses HarmonyOS Sans fonts'),
-    );
+    expect(find.byType(ORTopBar), findsOneWidget);
+    expect(find.byType(LicensePage), findsNothing);
+    expect(find.text('Licenses and credits'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -83,5 +81,69 @@ void main() {
       find.widgetWithText(ORButton, 'Licenses and credits'),
       findsOneWidget,
     );
+    await tester.tap(find.text('Licenses and credits'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(ORDialog), findsOneWidget);
+    expect(find.byType(LicensePage), findsNothing);
+    expect(tester.takeException(), isNull);
   });
+
+  for (final platform in [
+    TargetPlatform.android,
+    TargetPlatform.iOS,
+    TargetPlatform.macOS,
+    TargetPlatform.windows,
+  ]) {
+    testWidgets('License search and navigation on $platform', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      final desktop =
+          platform == TargetPlatform.macOS ||
+          platform == TargetPlatform.windows;
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = desktop
+          ? const Size(844, 574)
+          : const Size(360, 760);
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        tester.view.reset();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ORTheme.build(
+            brightness: desktop ? Brightness.dark : Brightness.light,
+          ),
+          home: Scaffold(
+            body: LicenseBrowser(
+              desktop: desktop,
+              catalog: const {
+                'Example': ['First notice', 'Second notice'],
+                'OpenRemote': ['Project license'],
+              },
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Uses HarmonyOS Sans fonts'), findsOneWidget);
+      if (desktop) expect(find.text('Project license'), findsOneWidget);
+      await tester.enterText(find.byType(ORTextField), 'missing');
+      await tester.pumpAndSettle();
+      expect(find.text('No matching components'), findsOneWidget);
+      await tester.enterText(find.byType(ORTextField), 'exAMp');
+      await tester.pumpAndSettle();
+      if (!desktop) {
+        await tester.tap(find.text('Example'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ORTopBar), findsOneWidget);
+      }
+      expect(find.text('First notice'), findsOneWidget);
+      expect(find.text('Second notice'), findsOneWidget);
+      if (!desktop) {
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('exAMp'), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

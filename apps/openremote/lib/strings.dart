@@ -598,6 +598,11 @@ class S {
   String get lock => _t('安全锁定', 'Lock app');
   String get help => _t('帮助与反馈', 'Help & feedback');
   String get licenses => _t('开源许可与署名', 'Licenses and credits');
+  String licenseCount(int count) => _t('$count 份许可', '$count licenses');
+  String get searchLicenses => _t('搜索组件', 'Search components');
+  String get noLicenseResults => _t('没有匹配的组件', 'No matching components');
+  String get thirdPartyLicenses => _t('第三方组件', 'Third-party components');
+  String get licenseLoadError => _t('无法读取开源许可', 'Could not load licenses');
   String get fontNotice => _t('本软件使用 HarmonyOS Sans 字体', 'Uses HarmonyOS Sans fonts');
   String get about => _t('关于', 'About');
   String get updateWithdrawn =>
