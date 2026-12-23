@@ -85,7 +85,7 @@ class ReconnectWindow {
     if (timedOut(event)) return background || _renewed;
     if (!active) return false;
     if (event['errorCode'] case final String code when code.isNotEmpty) {
-      return const {'device_offline', 'server_full', 'server_unavailable'}.contains(code);
+      return const {'device_offline', 'server_full', 'server_unavailable', 'relay_disabled'}.contains(code);
     }
     return event['error'] == '设备不存在或已离线';
   }
@@ -117,6 +117,7 @@ String connectionMessage(String detail) {
   if (detail == 'No interactive desktop is available') {
     return '被控端没有可用的桌面，请先在电脑上登录';
   }
+  if (detail.contains('TURN 中转')) return '服务器没有开启中转，请关闭“优先使用中转线路”后重试';
   if (detail.contains('账号登录已失效')) return '登录已失效，请重新登录';
   if (detail.contains('证书')) return '无法验证服务器证书，请检查服务器地址和系统时间';
   if (detail.contains('传入会话')) return '其他设备正在控制这台电脑';

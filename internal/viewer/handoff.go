@@ -7,6 +7,7 @@ package viewer
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -73,11 +74,19 @@ func endError(msg sigproto.Message) *signalingError {
 	return &signalingError{code: msg.ErrorCode, message: text}
 }
 
+// errDirectOnly replaces the generic failures when the server has no relay.
+var errDirectOnly = &signalingError{code: sigproto.ErrRelayDisabled, message: sigproto.DirectOnlyFailure}
+
 // run prefers the reason given by the other side to the transport error that
 // its teardown causes here.
 func (s *viewerSession) run() error {
 	err := s.loop()
 	if reason := s.endReason.Load(); reason != nil && s.ctx.Err() == nil {
+		// The server or the host may give up a moment earlier.
+		if !s.startupConnected && sigproto.DirectOnly(s.accepted) &&
+			(strings.Contains(reason.message, "直连或中继路径") || strings.Contains(reason.message, sigproto.DirectOnlyFailure)) {
+			return errDirectOnly
+		}
 		return reason
 	}
 	return err

@@ -244,7 +244,7 @@ func (b *broker) smtpMode() string {
 
 func (b *broker) adminConfig(w http.ResponseWriter, _ *http.Request, _ identity) {
 	writeJSON(w, 200, map[string]any{
-		"relayOnly": b.config.RelayOnly, "relayVideoBitrate": b.config.RelayVideoBitrate,
+		"relayOnly": b.config.RelayOnly, "relayDisabled": b.config.RelayDisabled, "relayVideoBitrate": b.config.RelayVideoBitrate,
 		"maxSession": int64(b.config.MaxSession / time.Second), "turnURLs": b.turnURLs(), "stunURLs": b.stunURLs(),
 		"smtp": b.smtpMode(), "accountLimit": MaxAccounts, "deviceLimit": MaxAccountDevices,
 		"wallpaperUploadEnabled": b.config.Accounts.wallpaperUploadAllowed(),

@@ -821,6 +821,9 @@ func (s *viewerSession) handlePeerState(st viewerPeerState) (bool, error) {
 		}
 		if s.accepted.Mode == sigproto.ModeDisplay || !s.startupConnected {
 			s.awaitRemoteEnd(300 * time.Millisecond)
+			if !s.startupConnected && sigproto.DirectOnly(s.accepted) {
+				return true, errDirectOnly
+			}
 			return true, fmt.Errorf("媒体连接中断")
 		}
 		if st.state == webrtc.PeerConnectionStateFailed && !s.recovery.Enabled {
@@ -1184,6 +1187,9 @@ func (s *viewerSession) loop() error {
 			}
 			return nil
 		case <-s.deadline.C:
+			if sigproto.DirectOnly(s.accepted) {
+				return errDirectOnly
+			}
 			return &signalingError{code: sigproto.ErrNoICEPath, message: "没有找到可用的直连或中继路径"}
 		case <-s.ctx.Done():
 			return nil

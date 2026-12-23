@@ -434,6 +434,9 @@ func exchange(ctx context.Context, ws *websocket.Conn, local bool, m *manager, i
 	case dc = <-ready:
 	case <-setup.Done():
 		logging.Event("terminal-setup-failed")
+		if m == nil && sigproto.DirectOnly(accepted) {
+			return errors.New(sigproto.DirectOnlyFailure)
+		}
 		return setup.Err()
 	}
 	stop()

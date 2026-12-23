@@ -245,6 +245,7 @@ func serve(ctx context.Context, args []string) error {
 	turnTCP := flags.String("turn-tcp-url", "", "optional TCP TURN URL: turn:host:port?transport=tcp")
 	statsURL := flags.String("relay-stats-url", "", "loopback relay /stats URL")
 	relayOnly := flags.Bool("relay-only", false, "require TURN for both peers")
+	noRelay := flags.Bool("disable-relay", false, "never offer TURN: peers connect directly or not at all, overriding -turn-url")
 	relayKbps := flags.Int("relay-video-kbps", 0, "optional administrator safety limit for TURN video (kbps, 0 disables this override)")
 	maxSession := flags.Duration("max-session", 4*time.Hour, "maximum connected session time (up to 24h)")
 	flags.Parse(args)
@@ -285,6 +286,9 @@ func serve(ctx context.Context, args []string) error {
 	if (hostKey != "" || !loopbackHost(listenerHost)) && len(hostKey) < 32 {
 		return fmt.Errorf("OPENREMOTE_HOST_KEY must contain at least 32 bytes when exposing the broker")
 	}
+	if *noRelay && *relayOnly {
+		return fmt.Errorf("disable-relay and relay-only exclude each other")
+	}
 	secret := appenv.Get("TURN_SECRET")
 	var turnURLs []string
 	for _, raw := range []string{*turn, *turnTCP} {
@@ -301,6 +305,10 @@ func serve(ctx context.Context, args []string) error {
 	}
 	if *relayOnly && len(turnURLs) == 0 {
 		return fmt.Errorf("relay-only requires TURN")
+	}
+	if *noRelay {
+		turnURLs = nil
+		log.Print("relay disabled: sessions connect directly or fail")
 	}
 	if *stun != "" {
 		if err := signal.ValidateICEURL(*stun, "stun"); err != nil {
@@ -333,7 +341,7 @@ func serve(ctx context.Context, args []string) error {
 		}
 		stats = &signal.RelayStats{Context: ctx, URL: *statsURL, Token: turnrelay.StatsToken(secret)}
 	}
-	broker := signal.NewServer(signal.ServerConfig{RelayStats: stats, TrustedProxy: trustedProxy, RelayOnly: *relayOnly, RelayVideoBitrate: *relayKbps * 1000, MaxSession: *maxSession, HostKey: hostKey, Accounts: accounts, Mailer: mailer, AdminEmails: adminEmails, UpdatesDirectory: *updatesDir, Compatibility: compatibility, FlutterWebDirectory: *flutterWebDir, IssueICE: func(expiry time.Time) []signal.ICEServer {
+	broker := signal.NewServer(signal.ServerConfig{RelayStats: stats, TrustedProxy: trustedProxy, RelayOnly: *relayOnly, RelayDisabled: *noRelay, RelayVideoBitrate: *relayKbps * 1000, MaxSession: *maxSession, HostKey: hostKey, Accounts: accounts, Mailer: mailer, AdminEmails: adminEmails, UpdatesDirectory: *updatesDir, Compatibility: compatibility, FlutterWebDirectory: *flutterWebDir, IssueICE: func(expiry time.Time) []signal.ICEServer {
 		var servers []signal.ICEServer
 		if *stun != "" {
 			servers = append(servers, signal.ICEServer{URLs: []string{*stun}})

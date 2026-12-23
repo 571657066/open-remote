@@ -678,6 +678,10 @@ func RunFilesClient(ctx context.Context, cfg SessionConfig, in io.Reader, out io
 						}
 					case webrtc.PeerConnectionStateFailed:
 						if connCtx.Err() == nil {
+							if !isConnected && sigproto.DirectOnly(accepted) {
+								emit(ClientEvent{Kind: "state", State: "failed", Error: sigproto.DirectOnlyFailure})
+								return
+							}
 							emit(ClientEvent{Kind: "state", State: "failed", Error: "文件传输连接中断"})
 						}
 						return
@@ -692,10 +696,19 @@ func RunFilesClient(ctx context.Context, cfg SessionConfig, in io.Reader, out io
 						emit(inspectRoute(pc))
 					}
 				case <-sigClosed:
+					// The host may notice the failed connection first and leave.
+					if !isConnected && connCtx.Err() == nil && sigproto.DirectOnly(accepted) {
+						emit(ClientEvent{Kind: "state", State: "failed", Error: sigproto.DirectOnlyFailure})
+						return
+					}
 					emit(ClientEvent{Kind: "state", State: "ended"})
 					return
 				case <-connectDeadline.C:
 					if !isConnected {
+						if sigproto.DirectOnly(accepted) {
+							emit(ClientEvent{Kind: "state", State: "failed", Error: sigproto.DirectOnlyFailure})
+							return
+						}
 						emit(ClientEvent{Kind: "state", State: "failed", Error: "文件传输建立连接超时"})
 						return
 					}

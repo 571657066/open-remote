@@ -35,6 +35,8 @@ const (
 	ErrQualityBusy        = "quality_busy"
 	ErrRecoveryFailed     = "recovery_failed"
 	ErrNoICEPath          = "no_ice_path"
+	// Both sides failed to reach each other and the server offers no relay.
+	ErrRelayDisabled = "relay_disabled"
 	// The server answered the WebSocket upgrade with an HTTP error.
 	ErrServerFull        = "server_full"
 	ErrServerUnavailable = "server_unavailable"
@@ -70,6 +72,28 @@ type ICEServer struct {
 	Username   string   `json:"username,omitempty"`
 	Credential string   `json:"credential,omitempty"`
 }
+
+// HasTURN reports whether the server offered a relay.
+func HasTURN(servers []ICEServer) bool {
+	for _, server := range servers {
+		for _, raw := range server.URLs {
+			lower := strings.ToLower(raw)
+			if strings.HasPrefix(lower, "turn:") || strings.HasPrefix(lower, "turns:") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// DirectOnly reports a session through a server that offers no relay, where a
+// failed direct connection has nothing to fall back to.
+func DirectOnly(accepted Message) bool {
+	return !accepted.LAN && !HasTURN(accepted.ICEServers)
+}
+
+// DirectOnlyFailure is what the user reads when such a connection fails.
+const DirectOnlyFailure = "无法建立直连，且服务器没有开启中转。请换个网络，或让两台设备连到同一个局域网后重试"
 
 // OnlyLoopbackTURN reports whether every URL is a TURN endpoint on 127.0.0.1
 // with an explicit port. An empty list is valid for isolated local experiments.

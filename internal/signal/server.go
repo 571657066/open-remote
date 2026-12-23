@@ -36,11 +36,18 @@ const (
 	negotiationTTL = 25 * time.Second
 )
 
+// directTimeout is just below the 11 seconds after which ICE gives up.
+var directTimeout = 10 * time.Second
+
+// pathReportVersion is the first app version whose host sends path reports.
+const pathReportVersion = "0.3.1"
+
 type ServerConfig struct {
 	RelayStats        *RelayStats
 	TrustedProxy      net.IP
 	IssueICE          func(time.Time) []ICEServer
 	RelayOnly         bool
+	RelayDisabled     bool // IssueICE hands out no TURN; shown in /admin
 	RelayVideoBitrate int
 	MaxSession        time.Duration
 	HostKey           string
@@ -664,7 +671,7 @@ func (b *broker) pair(ctx context.Context, host *peer, request joinRequest) {
 		expires := time.Now().Add(b.config.MaxSession + 10*time.Minute)
 		hostICE, viewerICE = b.config.IssueICE(expires), b.config.IssueICE(expires)
 	}
-	if request.relayOnly && (!hasTURN(hostICE) || !hasTURN(viewerICE)) {
+	if request.relayOnly && (!sigproto.HasTURN(hostICE) || !sigproto.HasTURN(viewerICE)) {
 		_ = viewer.send(ctx, Message{Kind: "error", Error: "服务器未配置可用的 TURN 中转"})
 		_ = host.send(ctx, Message{Kind: "error", Error: "服务器未配置可用的 TURN 中转"})
 		return
@@ -742,6 +749,14 @@ func (b *broker) pair(ctx context.Context, host *peer, request joinRequest) {
 	if request.onPaired != nil {
 		request.onPaired(approval.Mode, viewer)
 	}
+	// Without a relay an unreachable pair fails after about 11 seconds. Name the
+	// reason before the viewer gives up: released viewers cannot tell it.
+	var unreachable <-chan time.Time
+	if b.config.RelayDisabled && b.hostReportsPath(request) {
+		timer := time.NewTimer(directTimeout)
+		defer timer.Stop()
+		unreachable = timer.C
+	}
 	restarts := restartExchange{trickle: approved.Trickle, relayOnly: approved.RelayOnly}
 	viewerDone, viewerIn := viewer.done, viewer.in
 	var grace <-chan time.Time
@@ -789,6 +804,10 @@ func (b *broker) pair(ctx context.Context, host *peer, request joinRequest) {
 		case <-host.done:
 			reason = "host_disconnected"
 			return
+		case <-unreachable:
+			reason = "no_direct_path"
+			end = Message{Kind: "end", ErrorCode: sigproto.ErrHostFailed, Error: sigproto.DirectOnlyFailure}
+			return
 		case <-grace:
 			reason = "handoff_grace_expired"
 			return
@@ -815,6 +834,7 @@ func (b *broker) pair(ctx context.Context, host *peer, request joinRequest) {
 			old.ws.CloseNow()
 		case msg := <-host.in:
 			if msg.Kind == "path-report" {
+				unreachable = nil
 				b.report(request.metrics, msg.PathReport, time.Now())
 				continue
 			}
@@ -868,22 +888,27 @@ func (b *broker) pair(ctx context.Context, host *peer, request joinRequest) {
 	}
 }
 
+// hostReportsPath tells whether the host announces its route within a second or
+// two of connecting. Silence from older hosts proves nothing.
+func (b *broker) hostReportsPath(request joinRequest) bool {
+	if (request.mode != ModeControl && request.mode != ModeView) || request.hostDeviceID == "" {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	base := request.hostUser + "/" + request.hostDeviceID
+	for _, suffix := range []string{hostKeySuffix, ""} {
+		if entry := b.devices[base+suffix]; entry != nil && validAppVersion(entry.device.AppVersion) {
+			return !versionBelow(entry.device.AppVersion, pathReportVersion)
+		}
+	}
+	return false
+}
+
 func ping(ctx context.Context, p *peer) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	return p.ws.Ping(ctx)
-}
-
-func hasTURN(servers []ICEServer) bool {
-	for _, server := range servers {
-		for _, raw := range server.URLs {
-			lower := strings.ToLower(raw)
-			if strings.HasPrefix(lower, "turn:") || strings.HasPrefix(lower, "turns:") {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func ValidateICEURL(raw, scheme string) error {

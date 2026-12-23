@@ -35,6 +35,18 @@ void main() {
     }
   });
 
+  test('a server without relay is named and only retried while reconnecting', () {
+    expect(connectionMessage('服务器未配置可用的 TURN 中转'), '服务器没有开启中转，请关闭“优先使用中转线路”后重试');
+    const direct = '无法建立直连，且服务器没有开启中转。请换个网络，或让两台设备连到同一个局域网后重试';
+    expect(connectionMessage(direct), direct);
+    final window = ReconnectWindow();
+    const event = {'errorCode': 'relay_disabled', 'error': direct};
+    expect(window.retry(event), isFalse);
+    window.begin(() {});
+    addTearDown(window.end);
+    expect(window.retry(event), isTrue);
+  });
+
   test('an end with a reason is never retried', () {
     final window = ReconnectWindow()..begin(() {});
     addTearDown(window.end);

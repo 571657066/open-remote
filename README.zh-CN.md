@@ -139,6 +139,8 @@ brew install --cask open-remote
 
 服务器负责账号、设备列表和信令。TURN 中继单独运行，只在无法直连时转发流量。
 
+只允许直连时，在 `.env` 设置 `DISABLE_RELAY=true` 或使用 `-disable-relay`。服务器不再签发 TURN 凭证，STUN 照常使用。无法直连时，客户端会提示服务器没有开启中转。此选项不能和 `-relay-only` 同时使用。
+
 你需要一台装有 Docker 的 Linux 主机、一个公网 IPv4 地址，以及两个指向该地址的域名，分别用于服务器和中继。
 
 ```sh

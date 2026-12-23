@@ -562,6 +562,7 @@ const loaders = {
     });
     const rows = [
       [el("span", {}, "允许账号设备上传壁纸缩略图", el("small", {class: "policy-note"}, "默认关闭。关闭后已有壁纸仍可读取和删除，不影响局域网配对。")), toggle],
+      ["禁用中继（disable-relay）", c.relayDisabled ? "是" : "否"],
       ["仅中继（relay-only）", c.relayOnly ? "是" : "否"],
       ["中继视频码率上限", c.relayVideoBitrate ? Math.round(c.relayVideoBitrate / 1000) + " kbps" : "按画质档位"],
       ["最长会话时长", formatDuration(c.maxSession)],
