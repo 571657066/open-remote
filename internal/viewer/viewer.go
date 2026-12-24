@@ -66,6 +66,7 @@ type Command struct {
 	ID               string          `json:"id,omitempty"`
 	Bitrate          int             `json:"bitrate,omitempty"`
 	FixedSize        bool            `json:"fixedSize,omitempty"`
+	QualityLock      bool            `json:"qualityLock,omitempty"`
 	LimitWidth       int             `json:"limitWidth,omitempty"`
 	LimitHeight      int             `json:"limitHeight,omitempty"`
 	FPS              int             `json:"fps,omitempty"`

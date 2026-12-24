@@ -1436,7 +1436,11 @@ class _PopoverBorderPainter extends CustomPainter {
 }
 
 /// Bottom sheet for phones: glass panel with a grab handle.
-Future<T?> showOUSheet<T>(BuildContext context, {required WidgetBuilder builder}) {
+Future<T?> showOUSheet<T>(
+  BuildContext context, {
+  required WidgetBuilder builder,
+  bool barrierDismissible = true,
+}) {
   final c = context.or.colors;
   return showModalBottomSheet<T>(
     constraints: const BoxConstraints(maxWidth: 540),
@@ -1444,6 +1448,8 @@ Future<T?> showOUSheet<T>(BuildContext context, {required WidgetBuilder builder}
     backgroundColor: Colors.transparent,
     barrierColor: c.scrim,
     isScrollControlled: true,
+    isDismissible: barrierDismissible,
+    enableDrag: barrierDismissible,
     builder: (context) => SafeArea(
       top: false,
       child: Padding(

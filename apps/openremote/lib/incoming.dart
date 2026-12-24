@@ -89,6 +89,7 @@ class _IncomingRequestListenerState extends State<IncomingRequestListener> {
     final g = widget.state;
     final answer = await showOUDialog<String>(
       context,
+      barrierDismissible: false,
       builder: (context) {
         if (identical(_shown, request)) {
           _activeRequestRoute = ModalRoute.of(context);

@@ -208,6 +208,12 @@ class SessionCoordinator extends ChangeNotifier {
   Size? _preferredStreamLimit;
   Size? get preferredStreamLimit => _preferredStreamLimit;
 
+  int? _preferredFrameRate;
+  int? get preferredFrameRate => _preferredFrameRate;
+
+  bool _qualityLocked = false;
+  bool get qualityLocked => _qualityLocked;
+
   // --- Microphone ---
   bool _micAvailable = false;
   bool get micAvailable => _micAvailable;
@@ -334,6 +340,8 @@ class SessionCoordinator extends ChangeNotifier {
         preferences.read<int>('lastNonZeroVolume')?.clamp(1, 100) ?? _lastNonZeroVolume;
     _preferredBitrate = preferences.read<int>('bitrate') ?? _preferredBitrate;
     _preferredStreamLimit = readStreamResolution(preferences.read<String>('streamLimit'));
+    _preferredFrameRate = preferences.read<int>('frameRate');
+    _qualityLocked = preferences.read<bool>('qualityLocked') ?? false;
     _smooth = preferences.read<bool>('smooth') ?? _smooth;
     final inputUid = preferences.read<String>('microphoneInputUid');
     if (inputUid != null && inputUid.isNotEmpty) _micInputUid = inputUid;
@@ -444,6 +452,20 @@ class SessionCoordinator extends ChangeNotifier {
   void setPreferredStreamLimit(Size? limit) {
     _preferredStreamLimit = limit;
     preferences.write('streamLimit', limit == null ? 'auto' : resolutionLabel(limit));
+    onMenuCloseRequested?.call();
+    _publishStates();
+  }
+
+  void setPreferredFrameRate(int? fps) {
+    _preferredFrameRate = fps;
+    preferences.write('frameRate', fps ?? 0);
+    onMenuCloseRequested?.call();
+    _publishStates();
+  }
+
+  void setQualityLock(bool on) {
+    _qualityLocked = on;
+    preferences.write('qualityLocked', on);
     onMenuCloseRequested?.call();
     _publishStates();
   }
@@ -835,6 +857,10 @@ class SessionCoordinator extends ChangeNotifier {
             setPreferredStreamLimit(Size(w, h));
           }
         }
+      case 'cmd.quality.frameRate':
+        setPreferredFrameRate((command.args['fps'] as num?)?.toInt());
+      case 'cmd.quality.lock':
+        setQualityLock(command.args['on'] == true);
       case 'cmd.quality.codec':
         if (command.args['codec'] case final String codec) {
           onMenuCloseRequested?.call();
@@ -1038,6 +1064,8 @@ class SessionCoordinator extends ChangeNotifier {
       fullScreenShortcut: fullScreenShortcut,
       preferredBitrate: _preferredBitrate,
       preferredStreamLimit: _preferredStreamLimit,
+      preferredFrameRate: _preferredFrameRate,
+      qualityLocked: _qualityLocked,
       smooth: _smooth,
       remoteWindowsAvailable: remoteWindows.available,
       openWindowCount: remoteWindows.streams.length,

@@ -29,11 +29,11 @@ func IsTailnetIP(ip net.IP) bool {
 	return addr.Is4() && prefix.Contains(addr)
 }
 
-// IsTailnetInterface reports whether iface looks like a Tailscale interface.
-// Linux and Windows name it "tailscale*"; macOS uses "utunN" (shared with other
-// VPNs), so for utun / point-to-point interfaces we also require an address in
-// 100.64.0.0/10. This avoids treating unrelated VPN or CGNAT interfaces as a
-// tailnet.
+// IsTailnetInterface reports whether iface belongs to a Tailscale tailnet.
+// The reliable, cross-platform signal is an address in 100.64.0.0/10: Windows
+// may localize the adapter name and not set FlagPointToPoint, macOS uses utunN
+// shared with other VPNs, and Linux names it tailscale*. Match by address first,
+// then by the "tailscale" name prefix as a fallback.
 func IsTailnetInterface(iface *net.Interface) bool {
 	if iface == nil {
 		return false
@@ -46,19 +46,12 @@ func IsTailnetInterface(iface *net.Interface) bool {
 }
 
 func isTailnetInterface(name string, flags net.Flags, addrs []net.Addr) bool {
-	lower := strings.ToLower(name)
-	if strings.HasPrefix(lower, "tailscale") {
-		return true
-	}
-	if !strings.HasPrefix(lower, "utun") && flags&net.FlagPointToPoint == 0 {
-		return false
-	}
 	for _, a := range addrs {
 		if nw, ok := a.(*net.IPNet); ok && IsTailnetIP(nw.IP) {
 			return true
 		}
 	}
-	return false
+	return strings.HasPrefix(strings.ToLower(name), "tailscale")
 }
 
 // HasTailnetInterface reports whether this host is on a Tailscale tailnet.

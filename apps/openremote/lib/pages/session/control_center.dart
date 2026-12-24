@@ -228,6 +228,10 @@ class RemoteQualityMenu {
     this.savedResolution,
     required this.onCodec,
     required this.onBitrate,
+    this.onFrameRate,
+    this.savedFrameRate,
+    this.qualityLocked = false,
+    this.onQualityLock,
     this.displayChanging = false,
     this.smooth,
     this.onSmooth,
@@ -238,6 +242,10 @@ class RemoteQualityMenu {
   final Size? screenPixels, savedResolution;
   final ValueChanged<String> onCodec;
   final ValueChanged<int?> onBitrate;
+  final ValueChanged<int?>? onFrameRate;
+  final int? savedFrameRate;
+  final bool qualityLocked;
+  final ValueChanged<bool>? onQualityLock;
   final bool displayChanging;
   final bool? smooth;
   final ValueChanged<bool>? onSmooth;
@@ -287,6 +295,42 @@ class RemoteQualityMenu {
             ]),
         ],
       ),
+      if (onFrameRate != null)
+        ORMenuItem(
+          label: s.frameRate,
+          shortcut: savedFrameRate == null ? s.auto : s.fps(savedFrameRate!),
+          enabled: ready,
+          children: [
+            ORMenuItem(
+              label: s.auto,
+              checked: savedFrameRate == null,
+              onTap: () => onFrameRate?.call(null),
+            ),
+            for (final fps in sessionFrameRates)
+              ORMenuItem(
+                label: s.fps(fps),
+                checked: savedFrameRate == fps,
+                onTap: () => onFrameRate?.call(fps),
+              ),
+          ],
+        ),
+      if (onQualityLock != null)
+        ORMenuItem(
+          label: s.qualityMode,
+          shortcut: qualityLocked ? s.manualQualityLock : s.autoQualityMode,
+          children: [
+            ORMenuItem(
+              label: s.autoQualityMode,
+              checked: !qualityLocked,
+              onTap: () => onQualityLock?.call(false),
+            ),
+            ORMenuItem(
+              label: s.manualQualityLock,
+              checked: qualityLocked,
+              onTap: () => onQualityLock?.call(true),
+            ),
+          ],
+        ),
       const ORMenuDivider(),
       ORMenuItem(
         label: s.videoCodec,

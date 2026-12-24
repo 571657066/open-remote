@@ -59,6 +59,7 @@ class RemoteScreen extends StatefulWidget {
     this.preferredBitrate,
     this.preferredLimit,
     this.preferredFps,
+    this.qualityLocked = false,
     this.localCursor = true,
     this.reconnecting = false,
     this.stats,
@@ -128,6 +129,7 @@ class RemoteScreen extends StatefulWidget {
   final int? preferredBitrate;
   final Size? preferredLimit;
   final int? preferredFps;
+  final bool qualityLocked;
 
   @override
   State<RemoteScreen> createState() => RemoteScreenState();
@@ -369,7 +371,13 @@ class RemoteScreenState extends State<RemoteScreen>
       unawaited(_viewer?.setSmooth(widget.smooth));
     }
     if (oldWidget.preferredLimit != widget.preferredLimit ||
-        oldWidget.preferredFps != widget.preferredFps) {
+        oldWidget.preferredFps != widget.preferredFps ||
+        oldWidget.qualityLocked != widget.qualityLocked) {
+      // Switching the quality mode must be re-sent even when the format is
+      // unchanged, so clear the cached format to force a set-video request.
+      if (oldWidget.qualityLocked != widget.qualityLocked) {
+        _requestedStreamFormat = null;
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _restorePreferredQuality();
       });
@@ -613,16 +621,22 @@ class RemoteScreenState extends State<RemoteScreen>
       extendedSizes: stats.extendedSizes,
       fps: streamDisplayFrameRate(fps, refresh),
     );
-    if (stats.formatReady && format != _requestedStreamFormat) {
+    // A manual frame rate overrides the display-derived target; when quality
+    // is locked we also pin the exact fps so no latency-driven downgrade can
+    // step it down.
+    final targetFormat = widget.qualityLocked && widget.preferredFps != null
+        ? (limit: format.limit, fps: widget.preferredFps!, fixedSize: format.fixedSize)
+        : format;
+    if (stats.formatReady && targetFormat != _requestedStreamFormat) {
       final first = _requestedStreamFormat == null;
-      _requestedStreamFormat = format;
-      if (!first || format.fixedSize || stats.limit != format.limit || stats.targetFps != format.fps) {
+      _requestedStreamFormat = targetFormat;
+      if (!first || targetFormat.fixedSize || stats.limit != targetFormat.limit || stats.targetFps != targetFormat.fps) {
         final id = _changeIds.next();
         _preferredFormatId = id;
         widget.streamStalls?.settingsChanged();
         _stat((s) => s.copyWith(pending: true));
-        viewer.setVideoFormat(id, format.limit.width.toInt(), format.limit.height.toInt(),
-          format.fps, fixedSize: format.fixedSize);
+        viewer.setVideoFormat(id, targetFormat.limit.width.toInt(), targetFormat.limit.height.toInt(),
+          targetFormat.fps, fixedSize: targetFormat.fixedSize, qualityLock: widget.qualityLocked);
         return;
       }
     }

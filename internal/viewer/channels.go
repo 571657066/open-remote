@@ -471,7 +471,7 @@ func (s *viewerSession) handleCommand(cmd Command, ok bool) bool {
 		}
 		s.out.event(Event{Kind: "codec-error", ID: cmd.ID, Error: "无法发送编码切换请求"})
 	case "video-format-set":
-		request := hostio.QualityMessage{Kind: "set-video", ID: cmd.ID, LimitWidth: cmd.LimitWidth, LimitHeight: cmd.LimitHeight, FPS: cmd.FPS, FixedSize: cmd.FixedSize}
+		request := hostio.QualityMessage{Kind: "set-video", ID: cmd.ID, LimitWidth: cmd.LimitWidth, LimitHeight: cmd.LimitHeight, FPS: cmd.FPS, FixedSize: cmd.FixedSize, QualityLock: cmd.QualityLock}
 		if dc := s.channels["quality-v1"]; dc != nil && dc.ReadyState() == webrtc.DataChannelStateOpen && hostio.ValidVideoFormat(request) {
 			if body, e := json.Marshal(request); e == nil && dc.SendText(string(body)) == nil {
 				return false

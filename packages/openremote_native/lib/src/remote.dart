@@ -545,7 +545,7 @@ class ORRemoteViewer {
   /// 1280×800, 1920×1200, 2560×1600, 3840×2400, 7680×4320 = original) at
   /// [fps] (15/30/60/90/120/144/165/240); answered by `video-applied` /
   /// `video-error`.
-  void setVideoFormat(String id, int limitWidth, int limitHeight, int fps, {bool fixedSize = false}) =>
+  void setVideoFormat(String id, int limitWidth, int limitHeight, int fps, {bool fixedSize = false, bool qualityLock = false}) =>
       _quality({
         'kind': 'video-format-set',
         'id': id,
@@ -553,6 +553,7 @@ class ORRemoteViewer {
         'limitHeight': limitHeight,
         'fps': fps,
         if (fixedSize) 'fixedSize': true,
+        if (qualityLock) 'qualityLock': true,
       });
 
   /// Switches the session's encoding preference. Answered by

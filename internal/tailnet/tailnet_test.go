@@ -40,8 +40,9 @@ func TestIsTailnetInterfacePure(t *testing.T) {
 		{"windows Tailscale", "Tailscale", net.FlagUp, nil, true},
 		{"macos utun with tailnet addr", "utun3", net.FlagUp | net.FlagPointToPoint, []net.Addr{tailnetAddr}, true},
 		{"macos utun without tailnet addr", "utun3", net.FlagUp | net.FlagPointToPoint, []net.Addr{lanAddr}, false},
+		{"windows localized adapter with tailnet addr", "以太网 2", net.FlagUp | net.FlagBroadcast, []net.Addr{tailnetAddr}, true},
 		{"point-to-point with tailnet addr", "tun0", net.FlagUp | net.FlagPointToPoint, []net.Addr{tailnetAddr}, true},
-		{"physical nic with tailnet addr", "eth0", net.FlagUp, []net.Addr{tailnetAddr}, false},
+		{"nic with tailnet addr", "eth0", net.FlagUp, []net.Addr{tailnetAddr}, true},
 		{"docker bridge", "docker0", net.FlagUp, nil, false},
 		{"empty", "", 0, nil, false},
 	}

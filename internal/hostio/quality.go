@@ -107,6 +107,9 @@ type QualityMessage struct {
 	VideoFormat     bool   `json:"videoFormat,omitempty"`
 	FixedSize       bool   `json:"fixedSize,omitempty"`
 	ExtendedSizes   bool   `json:"extendedSizes,omitempty"`
+	// QualityLock, when set on set-video, asks the sender to hold the requested
+	// format and bitrate without making automatic latency-driven downgrades.
+	QualityLock bool `json:"qualityLock,omitempty"`
 	// On quality-ready, the worker orders format acknowledgements before new
 	// pictures. On video-format-applied, the reference chain stayed intact.
 	LiveCadence         bool  `json:"liveCadence,omitempty"`

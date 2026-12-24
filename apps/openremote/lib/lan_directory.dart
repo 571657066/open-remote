@@ -691,7 +691,10 @@ class LanDirectory with WidgetsBindingObserver {
     _manual.add('${parts.first}:$value');
     _requestedAddress = '${parts.first}:$value';
     _addressTimeout?.cancel();
-    _addressTimeout = Timer(const Duration(seconds: 9), () {
+    // Tailscale paths (especially first connect / DERP fallback) can take
+    // longer than a plain LAN round-trip; give the probe enough time before
+    // reporting a failure.
+    _addressTimeout = Timer(const Duration(seconds: 20), () {
       _requestedAddress = null;
       if (!_closed) pairingFailed?.call();
     });

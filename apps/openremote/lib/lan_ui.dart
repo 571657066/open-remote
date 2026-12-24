@@ -29,6 +29,7 @@ Future<bool> _confirm(
   final s = S.of(context);
   return await showOUDialog<bool>(
         context,
+        barrierDismissible: false,
         builder: (ctx) => ORDialog(
           title: title,
           width: 420,
@@ -104,6 +105,7 @@ void installLanDialogs(AppState state) {
     try {
       return await showOUDialog<bool>(
             nav.context,
+            barrierDismissible: false,
             builder: (ctx) {
               route = ModalRoute.of<bool>(ctx);
               return ORDialog(
@@ -213,8 +215,8 @@ Future<void> _untilPaired(
   }
 
   return sheet
-      ? showOUSheet<void>(context, builder: content)
-      : showOUDialog<void>(context, builder: content);
+      ? showOUSheet<void>(context, barrierDismissible: false, builder: content)
+      : showOUDialog<void>(context, barrierDismissible: false, builder: content);
 }
 
 Future<void> showLanPairing(BuildContext context) {
@@ -512,6 +514,7 @@ Future<void> showLanAddress(BuildContext context, LanDirectory lan) {
   String? error;
   return showOUDialog<void>(
     context,
+    barrierDismissible: false,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, update) {
         void submit() {

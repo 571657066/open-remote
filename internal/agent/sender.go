@@ -103,6 +103,12 @@ func (s *hostSession) updateSender(now time.Time) {
 		s.pendingVideo != nil || s.modePending != "" || s.codecChange != nil || s.displayPending != nil {
 		return
 	}
+	// Manual quality lock: do not step resolution or frame rate down on
+	// network pressure. Keep the sender's wire ceiling updated above, but
+	// hold the chosen video format steady.
+	if s.qualityLocked {
+		return
+	}
 	s.adaptSender(now, target, ceiling, age, stats, measured)
 }
 

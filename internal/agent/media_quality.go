@@ -189,6 +189,15 @@ func (s *hostSession) applyBitrate() {
 		rungCap := max(hostio.MinVideoBitrate, s.adaptation.demand(s.adaptation.index, s.videoCodec)*2)
 		target = min(target, rungCap)
 	}
+	// Manual quality lock: hold the bitrate at the user's ceiling and ignore
+	// latency-, loss- and congestion-driven downgrades. The user explicitly
+	// chose to keep the picture steady even when the network degrades.
+	if s.qualityLocked {
+		lockedTarget := ceiling
+		lockedChange := s.qualityReady && (!s.rateConfirmed || lockedTarget != s.rateBaseline)
+		s.applyTarget(now, lockedTarget, lockedChange)
+		return
+	}
 	// Do not turn dispersion noise into a costly hardware retarget.
 	// The wire budget still changes immediately on every report.
 	// strategy: T9
@@ -889,6 +898,7 @@ func (s *hostSession) handleQualityRequest(incoming peerQuality) {
 			return
 		}
 		request.FPS = capSenderFPS(request.FPS, s.senderSourceFPS())
+		s.qualityLocked = request.QualityLock
 		s.startVideoFormat(request, false)
 		return
 	}

@@ -1483,6 +1483,9 @@ class S {
   );
   String get systemScaling => _t('系统缩放', 'System scaling');
   String get streamResolution => _t('分辨率', 'Resolution');
+  String get qualityMode => _t('画质模式', 'Quality mode');
+  String get autoQualityMode => _t('自动（随网络调整）', 'Auto (adapts to network)');
+  String get manualQualityLock => _t('手动锁定（忽略延迟）', 'Manual lock (ignore latency)');
   String automaticResolution(String size) => _t('自动（当前 $size）', 'Auto (current $size)');
   String currentStreamResolution(String setting, String size) =>
       _t('$setting（当前 $size）', '$setting (current $size)');

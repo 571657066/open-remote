@@ -1173,6 +1173,20 @@ class SessionWindowShellState extends State<SessionWindowShell> {
                   widget.client.dispatch(SessionCommand.setBitrate(bitrate)),
                 );
               },
+              savedFrameRate: shared.preferredFrameRate,
+              onFrameRate: (fps) {
+                closeMenu();
+                unawaited(
+                  widget.client.dispatch(SessionCommand.setFrameRate(fps)),
+                );
+              },
+              qualityLocked: shared.qualityLocked,
+              onQualityLock: (on) {
+                closeMenu();
+                unawaited(
+                  widget.client.dispatch(SessionCommand.setQualityLock(on)),
+                );
+              },
               smooth: defaultTargetPlatform == TargetPlatform.macOS ||
                       defaultTargetPlatform == TargetPlatform.windows
                   ? shared.smooth

@@ -8,7 +8,7 @@ import 'package:openremote_client/openremote_client.dart';
 
 import '../../strings.dart';
 
-const sessionFrameRates = [30, 60, 90, 120, 144, 165, 240];
+const sessionFrameRates = [30, 45, 60, 90, 120, 144, 165, 240];
 
 /// Frame rate a phone session starts with: the highest of [sessionFrameRates]
 /// the display can show ([screenRefreshRate], 0 when unknown), at least 60.

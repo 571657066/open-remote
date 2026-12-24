@@ -195,6 +195,7 @@ type hostSession struct {
 	pathName            string
 	pathStarted         time.Time
 	adaptation          adaptation
+	qualityLocked       bool
 	liveCaptureFormats  bool
 	pendingAutoVideo    bool
 	videoNeedsKeyframe  bool

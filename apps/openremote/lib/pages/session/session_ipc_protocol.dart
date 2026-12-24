@@ -625,6 +625,8 @@ class SessionSharedState {
     this.fullScreenShortcut = 'fn F',
     this.preferredBitrate,
     this.preferredStreamLimit,
+    this.preferredFrameRate,
+    this.qualityLocked = false,
     this.smooth = true,
     this.remoteWindowsAvailable = false,
     this.openWindowCount = 0,
@@ -687,6 +689,8 @@ class SessionSharedState {
   final String fullScreenShortcut;
   final int? preferredBitrate;
   final Size? preferredStreamLimit;
+  final int? preferredFrameRate;
+  final bool qualityLocked;
   final bool smooth;
   final bool remoteWindowsAvailable;
   final int openWindowCount;
@@ -750,6 +754,9 @@ class SessionSharedState {
     bool clearPreferredBitrate = false,
     Size? preferredStreamLimit,
     bool clearPreferredStreamLimit = false,
+    int? preferredFrameRate,
+    bool clearPreferredFrameRate = false,
+    bool? qualityLocked,
     bool? smooth,
     bool? remoteWindowsAvailable,
     int? openWindowCount,
@@ -802,6 +809,10 @@ class SessionSharedState {
     preferredStreamLimit: clearPreferredStreamLimit
         ? null
         : (preferredStreamLimit ?? this.preferredStreamLimit),
+    preferredFrameRate: clearPreferredFrameRate
+        ? null
+        : (preferredFrameRate ?? this.preferredFrameRate),
+    qualityLocked: qualityLocked ?? this.qualityLocked,
     smooth: smooth ?? this.smooth,
     remoteWindowsAvailable: remoteWindowsAvailable ?? this.remoteWindowsAvailable,
     openWindowCount: openWindowCount ?? this.openWindowCount,
@@ -855,6 +866,8 @@ class SessionSharedState {
     'preferredBitrate': ?preferredBitrate,
     if (preferredStreamLimit != null) 'preferredStreamLimitW': preferredStreamLimit!.width,
     if (preferredStreamLimit != null) 'preferredStreamLimitH': preferredStreamLimit!.height,
+    'preferredFrameRate': ?preferredFrameRate,
+    'qualityLocked': qualityLocked,
     'smooth': smooth,
     'remoteWindowsAvailable': remoteWindowsAvailable,
     'openWindowCount': openWindowCount,
@@ -938,6 +951,8 @@ class SessionSharedState {
       preferredBitrate: (raw['preferredBitrate'] as num?)?.toInt(),
       preferredStreamLimit:
           limW != null && limH != null && limW > 0 && limH > 0 ? Size(limW, limH) : null,
+      preferredFrameRate: (raw['preferredFrameRate'] as num?)?.toInt(),
+      qualityLocked: raw['qualityLocked'] == true,
       smooth: raw['smooth'] != false,
       remoteWindowsAvailable: raw['remoteWindowsAvailable'] == true,
       openWindowCount: (raw['openWindowCount'] as num?)?.toInt() ?? 0,
@@ -993,6 +1008,8 @@ class SessionSharedState {
       other.fullScreenShortcut == fullScreenShortcut &&
       other.preferredBitrate == preferredBitrate &&
       other.preferredStreamLimit == preferredStreamLimit &&
+      other.preferredFrameRate == preferredFrameRate &&
+      other.qualityLocked == qualityLocked &&
       other.smooth == smooth &&
       other.remoteWindowsAvailable == remoteWindowsAvailable &&
       other.openWindowCount == openWindowCount &&
@@ -1044,6 +1061,8 @@ class SessionSharedState {
     fullScreenShortcut,
     preferredBitrate,
     preferredStreamLimit,
+    preferredFrameRate,
+    qualityLocked,
     smooth,
     remoteWindowsAvailable,
     openWindowCount,
@@ -1277,6 +1296,12 @@ class SessionCommand {
         ? const {'auto': true}
         : {'width': limit.width, 'height': limit.height},
   );
+
+  factory SessionCommand.setFrameRate(int? fps) =>
+      SessionCommand('cmd.quality.frameRate', {'fps': fps});
+
+  factory SessionCommand.setQualityLock(bool on) =>
+      SessionCommand('cmd.quality.lock', {'on': on});
 
   factory SessionCommand.setVideoCodec(String codec) =>
       SessionCommand('cmd.quality.codec', {'codec': codec});
