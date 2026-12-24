@@ -33,6 +33,17 @@ OpenRemote is an open-source remote desktop for macOS, Windows, Linux, Android, 
 > [!NOTE]
 > OpenRemote is under active development and has not reached 1.0. Update both devices together where you can. The interface is available in English and Chinese. The screenshots currently show the Chinese version.
 
+> [!WARNING]
+> **Security notice: remote access gives the other side control of your computer. Read this before you start.**
+>
+> - **Download only from the official source.** Installers are published only at [open-remote-releases](https://github.com/pepedd864/open-remote-releases/releases/latest). Do not install copies from chat groups, file-sharing sites or other people. They may contain a backdoor.
+> - **Always use HTTPS when self-hosting.** HTTP sends passwords and sign-in tokens in plain text. Anyone on the same network may capture them and take over your devices. Use HTTP only for local testing, and do not patch out the client's restriction.
+> - **Do not use a stranger's server.** Its administrator can see your account, devices and connection records. A malicious server may also impersonate your devices.
+> - **Never let a stranger control your device.** Anyone claiming to be support, the police or your bank who asks you to install software, share a code or approve a pairing may be a scammer.
+> - **Pair only with devices you trust.** A paired device can control the desktop, read and write files, and use the terminal. If a device is lost or given away, unpair it and remove it from your account immediately.
+> - **Protect your server.** Use strong passwords and two-factor authentication, keep `.env` and secrets private, and keep the server and clients up to date.
+> - **Control only devices you are authorized to use.** Accessing or monitoring someone else's device without consent may be illegal.
+
 ## Features
 
 **Remote desktop**
