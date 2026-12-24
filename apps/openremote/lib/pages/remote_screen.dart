@@ -841,7 +841,9 @@ class RemoteScreenState extends State<RemoteScreen>
             context,
             _colorChange || e['id'] == 'color-fallback'
                 ? S.of(context).videoColorError
-                : S.of(context).videoCodecError,
+                : e['errorCode'] == 'codec_decode_failed'
+                    ? S.of(context).videoCodecDecodeFailed
+                    : S.of(context).videoCodecError,
             kind: SessionHintKind.error,
           );
         }

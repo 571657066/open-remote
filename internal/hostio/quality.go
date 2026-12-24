@@ -19,6 +19,9 @@ const (
 	ObserveStreamHealth = "observe-stream-health"
 	StreamHealthSample  = "stream-health"
 	ErrQualityBusy      = "quality_busy"
+	// ErrCodecDecodeFailed marks a codec the viewer could not decode. The
+	// host returns to H.264 and reports it to the app.
+	ErrCodecDecodeFailed = "codec_decode_failed"
 )
 
 // StreamHealth is a sender snapshot for diagnosing changes in video throughput.

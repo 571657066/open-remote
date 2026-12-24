@@ -421,12 +421,20 @@ int64_t ViewerSession::texture_id() const { return texture_->id(); }
 
 bool ViewerSession::Start(const std::string& server, const EncodableMap& connect) {
   auto* surfaces = texture_->surfaces();
-  auto codecs = CodecsArgument(VideoDecoder::CanDecodeHevc(surfaces), VideoDecoder::CanDecodeAv1(surfaces));
+  const bool hevc = VideoDecoder::CanDecodeHevc(surfaces);
+  auto codecs = CodecsArgument(hevc, VideoDecoder::CanDecodeAv1(surfaces));
   if (VideoDecoder::CanDecodeHevcColor(surfaces, 1)) codecs += L",h265-444";
   OpenPictureOutput();
   if (output_ && output_->has_window() && PictureSurface::HasHDROutput() &&
       VideoDecoder::CanDecodeHevcColor(surfaces, 2)) codecs += L",h265-hdr";
-  if (!Spawn(L"viewer -server \"" + Wide(server) + L"\" -codecs " + codecs, &process_)) {
+  // Without a verified HEVC decoder the codec is still offered for a manual
+  // attempt. The host never starts a session with it and returns to H.264
+  // when this viewer reports that it cannot decode the stream.
+  const std::wstring attempt = hevc ? L"" : L" -codecs-try h265";
+  if (!hevc) {
+    RemoteLog("viewer: no H.265 decoder found, the codec is offered for a manual attempt only");
+  }
+  if (!Spawn(L"viewer -server \"" + Wide(server) + L"\" -codecs " + codecs + attempt, &process_)) {
     if (surface_) surface_->Close();
     VideoTexture::Dispose(texture_);
     return false;
@@ -988,6 +996,9 @@ void ViewerSession::ReadLoop(std::weak_ptr<ViewerSession> weak, std::shared_ptr<
     std::string color_codec;
     uint8_t header[5];
     bool decoding = true;
+    // A decode failure is reported once; the decoder stays active so it can
+    // recover when the host switches back to a codec it can handle.
+    bool decode_failed = false;
     // The remote's system sound, from its first packet on.
     std::unique_ptr<RemoteAudioPlayer> player;
     std::array<std::unique_ptr<VideoDecoder>, 3> decoders;
@@ -1049,16 +1060,27 @@ void ViewerSession::ReadLoop(std::weak_ptr<ViewerSession> weak, std::shared_ptr<
           });
         }
         if (decoding && !decoded) {
-          decoding = false;
-          OnMain([weak, codec = color_codec] {
-            if (auto self = weak.lock()) {
-              if (!codec.empty()) {
-                self->writer_->Line({{V("kind"), V("video-color-lost")}, {V("codec"), EncodableValue(codec)}});
-              } else {
-                self->Emit({{V("kind"), V("error")}, {V("error"), V("Video decoder failed")}});
+          // The decoder keeps running so it can pick the codec up again when
+          // the host returns to H.264. The failure is reported only once.
+          const bool hevc = decoder.hevc();
+          if (!decode_failed) {
+            decode_failed = true;
+            OnMain([weak, codec = color_codec, hevc] {
+              if (auto self = weak.lock()) {
+                if (!codec.empty()) {
+                  self->writer_->Line({{V("kind"), V("video-color-lost")}, {V("codec"), EncodableValue(codec)}});
+                } else if (hevc) {
+                  // The host returns to H.264 when it learns that this viewer
+                  // cannot decode HEVC.
+                  self->writer_->Line({{V("kind"), V("video-codec-decode-failed")}, {V("codec"), V("h265")}});
+                } else {
+                  self->Emit({{V("kind"), V("error")}, {V("error"), V("Video decoder failed")}});
+                }
               }
-            }
-          });
+            });
+          }
+        } else if (decoded) {
+          decode_failed = false;
         }
       } else if (header[0] == channel_internal::kVideoMultiScreen && size > 5) {
         const int slot = body[0];

@@ -29,6 +29,7 @@ type videoCodecChange struct {
 	ack       bool
 	restoring bool
 	failure   string
+	code      string
 	encoder   string
 	capture   string
 }
@@ -99,7 +100,9 @@ func (s *hostSession) handleCodecRequest(request hostio.QualityMessage) {
 	target := request.Preference
 	if target == hostio.CodecAuto {
 		target = hostio.CodecH264
-		if s.config.HardwareH265 && s.codecAvailable(hostio.CodecH265) {
+		// Automatic mode only uses a codec both ends verified. A codec the
+		// viewer only offered for a manual attempt needs an explicit choice.
+		if s.config.HardwareH265 && s.codecAvailable(hostio.CodecH265) && s.codecVerifiedAvailable(hostio.CodecH265) {
 			target = hostio.CodecH265
 		}
 	}
@@ -135,6 +138,39 @@ func (s *hostSession) handleCodecRequest(request hostio.QualityMessage) {
 
 func (s *hostSession) codecAvailable(codec string) bool {
 	return slices.ContainsFunc(s.codecOptions, func(item hostio.VideoCodecOption) bool { return item.Codec == codec })
+}
+
+// codecVerifiedAvailable reports whether both ends verified the codec. Only
+// a verified codec starts a session or is picked by automatic mode.
+func (s *hostSession) codecVerifiedAvailable(codec string) bool {
+	return slices.Contains(s.codecVerified, codec)
+}
+
+// handleCodecDecodeFailed reacts to a viewer that could not decode the
+// stream. It returns to H.264 instead of leaving a black screen behind.
+func (s *hostSession) handleCodecDecodeFailed(codec string) {
+	if codec != hostio.CodecH265 {
+		return
+	}
+	const reason = "主控端无法解码 H.265，已回退 H.264"
+	if change := s.codecChange; change != nil {
+		if change.target != hostio.CodecH265 && s.videoCodec != hostio.CodecH265 {
+			return
+		}
+		change.target, change.failure, change.restoring = hostio.CodecH264, reason, true
+		change.code = hostio.ErrCodecDecodeFailed
+		s.beginCodecTrial()
+		return
+	}
+	if s.videoCodec != hostio.CodecH265 {
+		return
+	}
+	request := hostio.QualityMessage{ID: "decode-fallback", Preference: hostio.CodecH264}
+	s.pendingVideo = &request
+	s.codecChange = &videoCodecChange{request: request, target: hostio.CodecH264, previous: hostio.CodecH265,
+		restoring: true, failure: reason, code: hostio.ErrCodecDecodeFailed}
+	s.inputState.generation.Add(1)
+	s.beginCodecTrial()
 }
 
 func (s *hostSession) resetCodecTimer() {
@@ -244,9 +280,9 @@ func (s *hostSession) failCodecChange(reason string) error {
 
 func (s *hostSession) regularColorTarget() string {
 	target := s.codecPreference
-	if target == hostio.CodecAuto || !s.codecAvailable(target) {
+	if target == hostio.CodecAuto || !s.codecAvailable(target) || !s.codecVerifiedAvailable(target) {
 		target = hostio.CodecH264
-		if s.codecAvailable(hostio.CodecH265) {
+		if s.codecVerifiedAvailable(hostio.CodecH265) {
 			target = hostio.CodecH265
 		}
 	}
@@ -268,6 +304,7 @@ func (s *hostSession) restoreRegularColor(reason string) {
 
 func (s *hostSession) finishCodecChange(kind, reason string) {
 	id := s.codecChange.request.ID
+	code := s.codecChange.code
 	s.videoTimer.Stop()
 	s.videoTimer, s.videoTimeout = nil, nil
 	s.codecChange, s.pendingVideo = nil, nil
@@ -277,7 +314,7 @@ func (s *hostSession) finishCodecChange(kind, reason string) {
 	if !hostio.IsColorCodec(s.videoCodec) && s.color != nil {
 		s.color.reset()
 	}
-	s.sendCodecState(kind, id, reason)
+	s.sendCodecStateWithCode(kind, id, reason, code)
 	s.events.send(Event{Kind: "video-codec-active"})
 	if s.windowRemote.mainPaused {
 		s.events.send(Event{Kind: "video-pause"})

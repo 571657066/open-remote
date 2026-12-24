@@ -20,11 +20,36 @@ import (
 
 // Use both the native decoder's advertisement and the accepted RTP codecs.
 // Pion advertises codecs independently of the native decoder.
-func videoCandidates(answer *webrtc.SessionDescription, config Config) ([]string, error) {
-	return candidatesForVideoLine(answer, config, "")
+// verifiedCandidatesForVideoLine lists the codecs both ends verified on the
+// given video line. A session starts with one of them.
+func verifiedCandidatesForVideoLine(answer *webrtc.SessionDescription, config Config, mid string) ([]string, error) {
+	accepted, err := acceptedVideoCodecs(answer, mid)
+	if err != nil {
+		return nil, err
+	}
+	candidates := hostio.CompatibleVideoCodecs(config.Codecs, hostio.AdvertisedCodecs(answer.SDP))
+	return slices.DeleteFunc(candidates, func(codec string) bool {
+		return !accepted[codec]
+	}), nil
 }
 
+// candidatesForVideoLine lists every codec the host may send on the video
+// line: the verified ones and the ones the viewer offered for a manual
+// attempt. Automatic mode uses the verified ones only.
 func candidatesForVideoLine(answer *webrtc.SessionDescription, config Config, mid string) ([]string, error) {
+	accepted, err := acceptedVideoCodecs(answer, mid)
+	if err != nil {
+		return nil, err
+	}
+	candidates := hostio.CompatibleVideoCodecsWithTry(config.Codecs, hostio.AdvertisedCodecs(answer.SDP), hostio.TryCodecs(answer.SDP))
+	return slices.DeleteFunc(candidates, func(codec string) bool {
+		return !accepted[codec]
+	}), nil
+}
+
+// acceptedVideoCodecs lists the codecs the viewer's answer accepts on the
+// given video line.
+func acceptedVideoCodecs(answer *webrtc.SessionDescription, mid string) (map[string]bool, error) {
 	sdp, err := answer.Unmarshal()
 	if err != nil {
 		return nil, err
@@ -71,11 +96,7 @@ func candidatesForVideoLine(answer *webrtc.SessionDescription, config Config, mi
 		}
 		break
 	}
-
-	candidates := hostio.CompatibleVideoCodecs(config.Codecs, hostio.AdvertisedCodecs(answer.SDP))
-	return slices.DeleteFunc(candidates, func(codec string) bool {
-		return !accepted[codec]
-	}), nil
+	return accepted, nil
 }
 
 // These native encoders publish the Main profiles. Omitted profiles use
@@ -100,11 +121,16 @@ func supportsVideoProfile(codec, fmtp string) bool {
 }
 
 func (s *hostSession) selectVideoCodec(answer *webrtc.SessionDescription) (string, error) {
-	candidates, err := videoCandidates(answer, s.config)
+	candidates, err := candidatesForVideoLine(answer, s.config, "")
+	if err != nil {
+		return "", err
+	}
+	verified, err := verifiedCandidatesForVideoLine(answer, s.config, "")
 	if err != nil {
 		return "", err
 	}
 	s.codecPreference = hostio.CodecAuto
+	s.codecVerified = verified
 	if s.videoTracks != nil {
 		for _, codec := range candidates {
 			if hostio.IsHEVCColor(codec) {
@@ -142,8 +168,9 @@ func (s *hostSession) selectVideoCodec(answer *webrtc.SessionDescription) (strin
 		}
 	}
 	// AV1 is available through manual selection. Automatic mode prefers
-	// hardware H.265 and uses H.264 for the compatibility fallback.
-	candidates = slices.DeleteFunc(candidates, func(codec string) bool { return codec == hostio.CodecAV1 || hostio.IsHEVCColor(codec) })
+	// hardware H.265 and uses H.264 for the compatibility fallback. A codec
+	// the viewer only offered for a manual attempt never starts a session.
+	candidates = slices.DeleteFunc(verified, func(codec string) bool { return codec == hostio.CodecAV1 || hostio.IsHEVCColor(codec) })
 	if len(candidates) == 0 {
 		return "", fmt.Errorf("双方没有兼容的视频编码")
 	}

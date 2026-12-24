@@ -462,6 +462,16 @@ func (s *viewerSession) handleCommand(cmd Command, ok bool) bool {
 				}
 			})
 		}
+	case "video-codec-decode-failed":
+		// The native decoder could not handle the stream. Tell the host so it
+		// returns to H.264 instead of leaving a black screen behind.
+		if cmd.Codec != hostio.CodecH265 {
+			return false
+		}
+		if dc := s.channels["quality-v1"]; dc != nil && dc.ReadyState() == webrtc.DataChannelStateOpen {
+			body, _ := json.Marshal(hostio.QualityMessage{Kind: "codec-decode-failed", Codec: cmd.Codec})
+			_ = dc.SendText(string(body))
+		}
 	case "video-codec-set":
 		request := hostio.QualityMessage{Kind: "set-codec", ID: cmd.ID, Preference: cmd.Codec}
 		if dc := s.channels["quality-v1"]; dc != nil && dc.ReadyState() == webrtc.DataChannelStateOpen && hostio.ValidCodecRequest(request) {

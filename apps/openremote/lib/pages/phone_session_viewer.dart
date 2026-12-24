@@ -509,6 +509,8 @@ extension _SessionViewer on _PhoneSessionPageState {
             final message = _colorSwitchError(s, color, e['error']);
             _colorFeedback.value = (color: color, message: message);
             _showError(message);
+          } else if (e['errorCode'] == 'codec_decode_failed') {
+            _showError(s.videoCodecDecodeFailed);
           } else {
             _showError(s.videoCodecError);
           }

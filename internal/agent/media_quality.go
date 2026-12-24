@@ -865,6 +865,10 @@ func (s *hostSession) handleQualityRequest(incoming peerQuality) {
 		}
 		return
 	}
+	if request.Kind == "codec-decode-failed" {
+		s.handleCodecDecodeFailed(request.Codec)
+		return
+	}
 	if hostio.ValidCodecRequest(request) {
 		s.handleCodecRequest(request)
 		return

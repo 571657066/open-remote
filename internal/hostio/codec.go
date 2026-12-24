@@ -18,6 +18,12 @@ import (
 // Keep the existing attribute name for peers running older clients.
 const codecAttribute = "a=x-openremote-codecs:"
 
+// A viewer that could not verify a decoder still offers the codec for a
+// manual attempt. The host uses this list for manual selection only: it
+// never starts a session with it and it falls back to H.264 when the viewer
+// reports that it cannot decode the stream.
+const tryCodecAttribute = "a=x-openremote-codec-try:"
+
 // Adaptive application-layer FEC negotiation. Mirrors codecAttribute: the
 // viewer appends a=x-openremote-fec:<scheme> to its SDP answer (unknown
 // attributes are ignored by older hosts and browsers), and the host opens the
@@ -104,6 +110,31 @@ func AdvertisedCodecs(sdp string) []string {
 	return nil
 }
 
+// AdvertiseTryCodecs adds [codecs] to a session description, after its t= line.
+func AdvertiseTryCodecs(sdp string, codecs []string) string {
+	if len(codecs) == 0 {
+		return sdp
+	}
+	line := tryCodecAttribute + strings.Join(codecs, ",") + "\r\n"
+	if i := strings.Index(sdp, "\nt="); i >= 0 {
+		if end := strings.Index(sdp[i+1:], "\n"); end >= 0 {
+			at := i + 1 + end + 1
+			return sdp[:at] + line + sdp[at:]
+		}
+	}
+	return sdp
+}
+
+// TryCodecs reads what AdvertiseTryCodecs added (nil: nothing).
+func TryCodecs(sdp string) []string {
+	for _, line := range strings.Split(sdp, "\n") {
+		if rest, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), tryCodecAttribute); ok {
+			return ParseCodecs(rest)
+		}
+	}
+	return nil
+}
+
 // CompatibleVideoCodecs lists the shared native codecs. H.264 is the
 // baseline for legacy viewers that do not advertise a decoder list.
 func CompatibleVideoCodecs(host, viewer []string) []string {
@@ -114,6 +145,20 @@ func CompatibleVideoCodecs(host, viewer []string) []string {
 		}
 	}
 	return append(codecs, CodecH264)
+}
+
+// CompatibleVideoCodecsWithTry lists the codecs the host may send: the ones
+// both ends verified plus the ones the viewer offered for a manual attempt.
+func CompatibleVideoCodecsWithTry(host, viewer, tryViewer []string) []string {
+	verified := CompatibleVideoCodecs(host, viewer)
+	tried := CompatibleVideoCodecs(host, tryViewer)
+	var codecs []string
+	for _, codec := range []string{CodecAV1, CodecH265, CodecHEVC444, CodecHEVCHDR, CodecH264} {
+		if slices.Contains(verified, codec) || slices.Contains(tried, codec) {
+			codecs = append(codecs, codec)
+		}
+	}
+	return codecs
 }
 
 const CodecAuto = "auto"

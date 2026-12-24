@@ -132,6 +132,7 @@ type hostSession struct {
 	preparedPicture  *hostio.Frame
 	codecPreference  string
 	codecOptions     []hostio.VideoCodecOption
+	codecVerified    []string
 	videoTracks      map[string]*webrtc.TrackLocalStaticSample
 	codecChange      *videoCodecChange
 	color            *colorSender

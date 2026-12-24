@@ -1611,6 +1611,10 @@ class S {
     'A video or display change is in progress. Try again shortly.',
   );
   String get videoCodecError => _t('无法切换编码方式', 'Could not change the video codec');
+  String get videoCodecDecodeFailed => _t(
+    '主控端无法解码 H.265，已回退 H.264（请安装 HEVC 视频扩展）',
+    'The viewer cannot decode H.265 and fell back to H.264 (install the HEVC video extensions)',
+  );
   String get videoQualityTimeout => _t('被控端未确认画质调整，请稍后重试', 'The remote device did not confirm the video change. Try again.');
   String get customBitrate => _t('自定义码率', 'Custom bitrate');
   String get systemActions => _t('系统操作', 'System actions');

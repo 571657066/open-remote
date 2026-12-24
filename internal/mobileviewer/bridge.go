@@ -50,7 +50,7 @@ func Start(origin, codecsArg string, onFrame FrameFunc) *Session {
 			in.close()
 			out.finish()
 		}()
-		_ = viewer.RunWithCodecs(ctx, origin, isLocalOrigin(origin), codecs, in, out)
+		_ = viewer.RunWithCodecs(ctx, origin, isLocalOrigin(origin), codecs, nil, in, out)
 	}()
 	return s
 }
