@@ -350,8 +350,8 @@ class RemoteQualityMenu {
             ORMenuItem(
               label: videoCodecLabel(codec, s),
               checked: !stats.usesColorStream && stats.codecPreference == codec,
-              enabled: stats.canSelectCodec(codec),
-              detail: stats.codecUnsupported(codec) ? s.unsupportedOnRemote : null,
+              enabled: !busy,
+              detail: stats.codecUnsupported(codec) ? s.codecManualHint : null,
               badge: stats.codecOptions[codec] == true ? s.hardwareEncoderTag : null,
               onTap: () => onCodec(codec),
             ),
@@ -366,13 +366,14 @@ class RemoteQualityMenu {
             ORMenuItem(
               label: s.normalColor,
               checked: sdr == 'normal',
-              enabled: stats.usesColorStream && stats.canSelectCodec('normal'),
+              enabled: !busy,
               onTap: () => onCodec('normal'),
             ),
             ORMenuItem(
               label: '${s.trueColor} 4:4:4',
               checked: sdr == 'h265-444',
-              enabled: stats.canSelectCodec('h265-444'),
+              enabled: !busy,
+              detail: stats.canSelectCodec('h265-444') ? null : s.codecManualHint,
               onTap: () => onCodec('h265-444'),
             ),
           ],
@@ -380,7 +381,8 @@ class RemoteQualityMenu {
         ORMenuItem(
           label: 'HDR',
           checked: hdr,
-          enabled: !busy && stats.canSelectCodec(hdr ? sdr : 'h265-hdr'),
+          enabled: !busy,
+          detail: stats.canSelectCodec(hdr ? sdr : 'h265-hdr') ? null : s.codecManualHint,
           onTap: () => onCodec(hdr ? sdr : 'h265-hdr'),
         ),
       ],

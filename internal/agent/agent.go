@@ -43,6 +43,10 @@ type Config struct {
 	MultiScreen  bool
 	WindowRemote bool
 	HardwareH264 bool
+	// HardwareH265 reports a verified HEVC encoder. When false the sender
+	// still advertises H.265 as a manually selectable option, but auto mode
+	// will not pick it on its own.
+	HardwareH265 bool
 }
 
 type Registration struct {

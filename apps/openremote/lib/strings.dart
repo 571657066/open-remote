@@ -1244,6 +1244,7 @@ class S {
   String get autoLockOff => _t('未开启', 'Off');
   String get remoteVolume => _t('被控端音量', 'Remote volume');
   String get unsupportedOnRemote => _t('被控端不支持', 'Not supported by the remote');
+  String get codecManualHint => _t('可手动尝试，需被控端硬件支持', 'Can try manually; needs remote hardware support');
   String codecUnsupported(String codec) =>
       _t('被控端不支持 $codec 编码', 'The remote cannot encode $codec');
   String get privacyBlocksInput =>

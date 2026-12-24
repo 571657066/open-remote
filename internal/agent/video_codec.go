@@ -111,8 +111,12 @@ func (s *hostSession) selectVideoCodec(answer *webrtc.SessionDescription) (strin
 				continue
 			}
 			if s.codecTrackAccepted(answer, codec) {
+				hardware := codec != hostio.CodecH264 || s.config.HardwareH264
+				if codec == hostio.CodecH265 {
+					hardware = s.config.HardwareH265
+				}
 				s.codecOptions = append(s.codecOptions, hostio.VideoCodecOption{
-					Codec: codec, Hardware: codec != hostio.CodecH264 || s.config.HardwareH264,
+					Codec: codec, Hardware: hardware,
 				})
 			} else if codec != hostio.CodecAV1 {
 				// Older peers may only accept the original video line. Keep

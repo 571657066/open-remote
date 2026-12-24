@@ -327,8 +327,13 @@ bool HostSession::Start(const std::string& server, const std::string& token, con
   const bool h264 = CanEncodeH264() || (helper && ListsGpuEncoder(false));
   const bool hevc = CanEncodeHevc() || (helper && ListsGpuEncoder(true));
   const std::wstring capabilities = h264 ? L" -h264-hardware" : L"";
+  // Always advertise h265 so it can be selected manually even if the strict
+  // hardware probe did not pass; -hevc-hardware tells Go whether auto mode may
+  // pick it on its own. The native encoder is still verified on the actual
+  // switch and falls back automatically if the hardware cannot encode HEVC.
   if (!Spawn(L"agent -server \"" + Wide(server) + L"\" -account -prepare-video -multiscreen -window-remote" + capabilities +
-             (second_display ? L"" : L" -resident") + L" -codecs " + CodecsArgument(hevc, CanEncodeAv1()) +
+             (second_display ? L"" : L" -resident") + L" -hevc-hardware=" + (hevc ? L"true" : L"false") +
+             L" -codecs " + CodecsArgument(true, CanEncodeAv1()) +
              (CanEncodeHevcColor(1) ? L",h265-444" : L"") + (CanEncodeHevcColor(2) ? L",h265-hdr" : L""),
              &process_)) {
     return false;

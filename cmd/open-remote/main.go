@@ -160,6 +160,7 @@ func main() {
 		account := flags.Bool("account", false, "read account device and session token from stdin")
 		codecs := flags.String("codecs", "h264", "video codecs the native host can encode")
 		h264Hardware := flags.Bool("h264-hardware", false, "the host has an H.264 hardware encoder")
+		hevcHardware := flags.Bool("hevc-hardware", true, "the host has a verified HEVC hardware encoder (auto-selects H.265 when true; manual selection is allowed either way)")
 		multiScreen := flags.Bool("multiscreen", false, "allow native capture of multiple displays")
 		windowRemote := flags.Bool("window-remote", false, "allow native capture of individual windows")
 		prepareVideo := flags.Bool("prepare-video", false, "initialize the native encoder before binding the video track")
@@ -170,7 +171,7 @@ func main() {
 		if runtime.GOOS == "windows" && *resident && os.Getenv("GOMAXPROCS") == "" && runtime.GOMAXPROCS(0) > 4 {
 			runtime.GOMAXPROCS(4)
 		}
-		err = agent.Run(ctx, agent.Config{Origin: *origin, Resident: *resident, HostKey: appenv.Get("HOST_KEY"), Account: *account, IncludeLoopback: isLocalOrigin(*origin), Codecs: hostio.ParseCodecs(*codecs), PrepareVideo: *prepareVideo, MultiScreen: *multiScreen, WindowRemote: *windowRemote, HardwareH264: *h264Hardware}, os.Stdin, os.Stdout)
+		err = agent.Run(ctx, agent.Config{Origin: *origin, Resident: *resident, HostKey: appenv.Get("HOST_KEY"), Account: *account, IncludeLoopback: isLocalOrigin(*origin), Codecs: hostio.ParseCodecs(*codecs), PrepareVideo: *prepareVideo, MultiScreen: *multiScreen, WindowRemote: *windowRemote, HardwareH264: *h264Hardware, HardwareH265: *hevcHardware}, os.Stdin, os.Stdout)
 		if err != nil && !errors.Is(err, context.Canceled) {
 			_ = json.NewEncoder(os.Stdout).Encode(agent.Event{Kind: "error", Error: err.Error()})
 		}

@@ -99,12 +99,12 @@ func (s *hostSession) handleCodecRequest(request hostio.QualityMessage) {
 	target := request.Preference
 	if target == hostio.CodecAuto {
 		target = hostio.CodecH264
-		if s.codecAvailable(hostio.CodecH265) {
+		if s.config.HardwareH265 && s.codecAvailable(hostio.CodecH265) {
 			target = hostio.CodecH265
 		}
 	}
 	if !s.codecAvailable(target) || hostio.IsColorCodec(target) && (s.color == nil || s.color.channel.ReadyState() != webrtc.DataChannelStateOpen) {
-		s.sendCodecState("codec-error", request.ID, "两端不支持此编码")
+		s.sendCodecState("codec-error", request.ID, "两端未协商此编码，或该设备缺少硬件编解码支持")
 		return
 	}
 	if target == s.videoCodec {
