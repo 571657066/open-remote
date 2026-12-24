@@ -679,9 +679,9 @@ class LanDirectory with WidgetsBindingObserver {
 
   bool addAddress(String raw) {
     final parts = raw.trim().split(':');
-    if (parts.length != 2 ||
-        !isQrPairingAddress(parts.first) ||
-        parts.first.startsWith('100.')) {
+    // Allow Tailscale tailnet addresses (100.64.0.0/10) for manual pairing;
+    // isQrPairingAddress already permits the 100.64-127 range.
+    if (parts.length != 2 || !isQrPairingAddress(parts.first)) {
       return false;
     }
     final value = int.tryParse(parts.last) ?? 0;

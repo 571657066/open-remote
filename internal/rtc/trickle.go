@@ -14,12 +14,20 @@ import (
 	"time"
 
 	sigproto "github.com/pepedd864/open-remote/internal/signal/proto"
+	"github.com/pepedd864/open-remote/internal/tailnet"
 	"github.com/pion/webrtc/v4"
 )
 
 // A filter makes Pion bind a separate STUN and UDP TURN socket to each
 // eligible address. Do not start transactions on virtual or scoped paths.
 func usableInterface(name string) bool {
+	// Tailscale is a point-to-point virtual NIC excluded by the generic
+	// blacklist below. Allow it so ICE can gather host candidates on the
+	// tailnet (100.64/10), letting two Tailscale peers connect directly.
+	iface, lookupErr := net.InterfaceByName(name)
+	if lookupErr == nil && tailnet.IsTailnetInterface(iface) {
+		return iface.Flags&net.FlagUp != 0 && iface.Flags&net.FlagRunning != 0
+	}
 	n := strings.ToLower(name)
 	for _, prefix := range []string{"awdl", "llw", "utun", "tun", "tap", "anpi", "vmenet", "vmnet", "vboxnet", "bridge", "br-", "cni", "podman", "docker", "veth", "virbr", "gif", "stf", "ipsec", "wg", "vnic", "zt", "tailscale", "vethernet", "virtualbox", "vmware"} {
 		if strings.HasPrefix(n, prefix) {
@@ -29,9 +37,8 @@ func usableInterface(name string) bool {
 	if strings.HasPrefix(n, "ap") && len(n) > 2 && n[2] >= '0' && n[2] <= '9' {
 		return false
 	}
-	iface, err := net.InterfaceByName(name)
 	// Android's network provider may not expose net.Interface.
-	if err != nil {
+	if lookupErr != nil {
 		return runtime.GOOS == "android"
 	}
 	return iface.Flags&net.FlagUp != 0 && iface.Flags&net.FlagRunning != 0 && (runtime.GOOS == "android" || iface.Flags&net.FlagPointToPoint == 0)

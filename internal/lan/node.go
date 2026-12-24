@@ -34,6 +34,7 @@ import (
 
 	"github.com/pepedd864/open-remote/internal/devicetools"
 	"github.com/pepedd864/open-remote/internal/signal/proto"
+	"github.com/pepedd864/open-remote/internal/tailnet"
 	"github.com/wlynxg/anet"
 )
 
@@ -157,7 +158,17 @@ func newNode(ctx context.Context, cmd command, send func(event)) (*node, error) 
 	return n, nil
 }
 func onLink(ip net.IP) bool {
-	if ip.To4() == nil || !(ip.IsPrivate() || ip.IsLinkLocalUnicast()) {
+	if ip.To4() == nil {
+		return false
+	}
+	// Tailscale peers live in 100.64.0.0/10 on a point-to-point virtual NIC,
+	// outside RFC1918. Treat the tailnet as the local link only when this host
+	// is itself on Tailscale; pairing still requires the 6-digit human check
+	// and the TLS ed25519 pin.
+	if tailnet.IsTailnetIP(ip) {
+		return tailnet.HasTailnetInterface()
+	}
+	if !(ip.IsPrivate() || ip.IsLinkLocalUnicast()) {
 		return false
 	}
 	ifaces, _ := anet.Interfaces()
