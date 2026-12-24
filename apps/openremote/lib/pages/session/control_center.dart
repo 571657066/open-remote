@@ -232,6 +232,7 @@ class RemoteQualityMenu {
     this.savedFrameRate,
     this.qualityLocked = false,
     this.onQualityLock,
+    this.onLowBandwidth,
     this.displayChanging = false,
     this.smooth,
     this.onSmooth,
@@ -246,6 +247,7 @@ class RemoteQualityMenu {
   final int? savedFrameRate;
   final bool qualityLocked;
   final ValueChanged<bool>? onQualityLock;
+  final VoidCallback? onLowBandwidth;
   final bool displayChanging;
   final bool? smooth;
   final ValueChanged<bool>? onSmooth;
@@ -266,6 +268,12 @@ class RemoteQualityMenu {
       onTap: () => onBitrate(value),
     );
     return [
+      if (onLowBandwidth != null)
+        ORMenuItem(
+          label: s.lowBandwidthPreset,
+          enabled: ready,
+          onTap: onLowBandwidth,
+        ),
       ORMenuItem(
         label: s.streamResolution,
         shortcut: streamResolutionLabel(limit, s, current: stats.size),

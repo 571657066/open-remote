@@ -90,6 +90,12 @@ void installLanDialogs(AppState state) {
       );
     }
   };
+  lan.probeFailed = (address, reason) {
+    final context = rootNavigatorKey.currentContext;
+    if (context != null) {
+      showOUToast(context, S.of(context).lanConnectAddressFailed(address));
+    }
+  };
   lan.confirm = (peer, code, incoming) async {
     final nav = rootNavigatorKey.currentState;
     if (nav == null) return false;

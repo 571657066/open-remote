@@ -13,7 +13,6 @@ package tailnet
 import (
 	"net"
 	"net/netip"
-	"strings"
 )
 
 // prefix is Tailscale's default CGNAT address space (RFC 6598).
@@ -32,26 +31,27 @@ func IsTailnetIP(ip net.IP) bool {
 // IsTailnetInterface reports whether iface belongs to a Tailscale tailnet.
 // The reliable, cross-platform signal is an address in 100.64.0.0/10: Windows
 // may localize the adapter name and not set FlagPointToPoint, macOS uses utunN
-// shared with other VPNs, and Linux names it tailscale*. Match by address first,
-// then by the "tailscale" name prefix as a fallback.
+// shared with other VPNs, and Linux names it tailscale*. Requiring a real
+// tailnet address avoids a false positive when Tailscale is installed but not
+// logged in (the interface still exists but has no 100.x address).
 func IsTailnetInterface(iface *net.Interface) bool {
 	if iface == nil {
 		return false
 	}
 	addrs, err := iface.Addrs()
 	if err != nil {
-		addrs = nil
+		return false
 	}
-	return isTailnetInterface(iface.Name, iface.Flags, addrs)
+	return hasTailnetAddr(addrs)
 }
 
-func isTailnetInterface(name string, flags net.Flags, addrs []net.Addr) bool {
+func hasTailnetAddr(addrs []net.Addr) bool {
 	for _, a := range addrs {
 		if nw, ok := a.(*net.IPNet); ok && IsTailnetIP(nw.IP) {
 			return true
 		}
 	}
-	return strings.HasPrefix(strings.ToLower(name), "tailscale")
+	return false
 }
 
 // HasTailnetInterface reports whether this host is on a Tailscale tailnet.

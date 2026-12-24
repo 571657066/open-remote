@@ -130,6 +130,7 @@ class LanDirectory with WidgetsBindingObserver {
   Future<bool> Function(LanPeer, String, bool)? confirm;
   VoidCallback? dismiss;
   VoidCallback? pairingFailed;
+  void Function(String address, String reason)? probeFailed;
   void Function(String, String)? prepare;
   VoidCallback? disconnected;
   void Function(String ref)? handoffEnded;
@@ -505,6 +506,16 @@ class LanDirectory with WidgetsBindingObserver {
       case 'failed':
         pairing = null;
         pairingFailed?.call();
+      case 'probe-failed':
+        // A fast, specific failure for a manually entered address. Only react
+        // when it matches the address the user is currently trying to pair, so
+        // background mDNS probes do not spam toasts.
+        final address = e['address'] as String?;
+        if (address != null && address == _requestedAddress) {
+          _requestedAddress = null;
+          _addressTimeout?.cancel();
+          probeFailed?.call(address, e['error'] as String? ?? '');
+        }
       case 'prepare':
         if (id != null && paired.containsKey(id)) {
           prepare?.call(e['role'] as String, id);
@@ -693,8 +704,9 @@ class LanDirectory with WidgetsBindingObserver {
     _addressTimeout?.cancel();
     // Tailscale paths (especially first connect / DERP fallback) can take
     // longer than a plain LAN round-trip; give the probe enough time before
-    // reporting a failure.
-    _addressTimeout = Timer(const Duration(seconds: 20), () {
+    // reporting a failure. Dial + TLS handshake on the Go side now allow up
+    // to 15s each for tailnet addresses.
+    _addressTimeout = Timer(const Duration(seconds: 40), () {
       _requestedAddress = null;
       if (!_closed) pairingFailed?.call();
     });

@@ -25,29 +25,22 @@ func TestIsTailnetIP(t *testing.T) {
 	}
 }
 
-func TestIsTailnetInterfacePure(t *testing.T) {
-	tailnetAddr := &net.IPNet{IP: net.ParseIP("100.80.1.2"), Mask: net.CIDRMask(32, 32)}
+func TestHasTailnetAddr(t *testing.T) {
+	tailnetAddr := &net.IPNet{IP: net.ParseIP("100.88.1.2"), Mask: net.CIDRMask(32, 32)}
 	lanAddr := &net.IPNet{IP: net.ParseIP("192.168.1.5"), Mask: net.CIDRMask(24, 32)}
 
 	cases := []struct {
 		name  string
-		iface string
-		flags net.Flags
 		addrs []net.Addr
 		want  bool
 	}{
-		{"linux tailscale0", "tailscale0", net.FlagUp | net.FlagPointToPoint, nil, true},
-		{"windows Tailscale", "Tailscale", net.FlagUp, nil, true},
-		{"macos utun with tailnet addr", "utun3", net.FlagUp | net.FlagPointToPoint, []net.Addr{tailnetAddr}, true},
-		{"macos utun without tailnet addr", "utun3", net.FlagUp | net.FlagPointToPoint, []net.Addr{lanAddr}, false},
-		{"windows localized adapter with tailnet addr", "以太网 2", net.FlagUp | net.FlagBroadcast, []net.Addr{tailnetAddr}, true},
-		{"point-to-point with tailnet addr", "tun0", net.FlagUp | net.FlagPointToPoint, []net.Addr{tailnetAddr}, true},
-		{"nic with tailnet addr", "eth0", net.FlagUp, []net.Addr{tailnetAddr}, true},
-		{"docker bridge", "docker0", net.FlagUp, nil, false},
-		{"empty", "", 0, nil, false},
+		{"tailnet address", []net.Addr{tailnetAddr}, true},
+		{"mixed with lan", []net.Addr{lanAddr, tailnetAddr}, true},
+		{"lan only", []net.Addr{lanAddr}, false},
+		{"empty", nil, false},
 	}
 	for _, c := range cases {
-		if got := isTailnetInterface(c.iface, c.flags, c.addrs); got != c.want {
+		if got := hasTailnetAddr(c.addrs); got != c.want {
 			t.Errorf("%s: got %v want %v", c.name, got, c.want)
 		}
 	}

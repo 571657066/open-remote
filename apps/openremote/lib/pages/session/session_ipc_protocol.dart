@@ -1303,6 +1303,9 @@ class SessionCommand {
   factory SessionCommand.setQualityLock(bool on) =>
       SessionCommand('cmd.quality.lock', {'on': on});
 
+  factory SessionCommand.setLowBandwidthPreset() =>
+      const SessionCommand('cmd.quality.lowBandwidth');
+
   factory SessionCommand.setVideoCodec(String codec) =>
       SessionCommand('cmd.quality.codec', {'codec': codec});
 

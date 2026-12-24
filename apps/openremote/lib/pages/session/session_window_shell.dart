@@ -1187,6 +1187,12 @@ class SessionWindowShellState extends State<SessionWindowShell> {
                   widget.client.dispatch(SessionCommand.setQualityLock(on)),
                 );
               },
+              onLowBandwidth: () {
+                closeMenu();
+                unawaited(
+                  widget.client.dispatch(SessionCommand.setLowBandwidthPreset()),
+                );
+              },
               smooth: defaultTargetPlatform == TargetPlatform.macOS ||
                       defaultTargetPlatform == TargetPlatform.windows
                   ? shared.smooth
@@ -1268,7 +1274,14 @@ class SessionWindowShellState extends State<SessionWindowShell> {
     );
     return Stack(
       children: [
-        if (!full)
+        if (!full) ...[
+          if (_menuOpen)
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => closeMenu(),
+              ),
+            ),
           Positioned(
             top: 50,
             right: ORSpace.sm,
@@ -1285,8 +1298,8 @@ class SessionWindowShellState extends State<SessionWindowShell> {
               },
               child: panel,
             ),
-          )
-        else ...[
+          ),
+        ] else ...[
           if (_menuOpen)
             Positioned.fill(
               child: GestureDetector(

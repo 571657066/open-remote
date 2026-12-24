@@ -861,6 +861,11 @@ class SessionCoordinator extends ChangeNotifier {
         setPreferredFrameRate((command.args['fps'] as num?)?.toInt());
       case 'cmd.quality.lock':
         setQualityLock(command.args['on'] == true);
+      case 'cmd.quality.lowBandwidth':
+        setPreferredStreamLimit(const Size(1280, 720));
+        setPreferredFrameRate(30);
+        setPreferredBitrate(2000000);
+        setQualityLock(true);
       case 'cmd.quality.codec':
         if (command.args['codec'] case final String codec) {
           onMenuCloseRequested?.call();

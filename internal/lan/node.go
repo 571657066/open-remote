@@ -215,7 +215,14 @@ func (n *node) forget(id string) {
 }
 func (n *node) runConn(c *tls.Conn, fn func(*wire) error) error {
 	defer c.Close()
-	c.SetDeadline(time.Now().Add(5 * time.Second))
+	// Tailscale peers may need to establish a DERP-relayed path before the
+	// first TCP/TLS exchange completes; allow much more time than a plain LAN
+	// round-trip so manual pairing over a tailnet does not time out.
+	deadline := 5 * time.Second
+	if addr, ok := c.RemoteAddr().(*net.TCPAddr); ok && tailnet.IsTailnetIP(addr.IP) {
+		deadline = 15 * time.Second
+	}
+	c.SetDeadline(time.Now().Add(deadline))
 	n.mu.Lock()
 	if n.ctx.Err() != nil {
 		n.mu.Unlock()
@@ -254,7 +261,11 @@ func (n *node) dial(address string, fn func(*wire) error) error {
 	if e != nil || addr.Port() == 0 || !addr.Addr().Is4() || !n.allowed(net.IP(addr.Addr().AsSlice())) {
 		return errDenied
 	}
-	d := net.Dialer{Timeout: 3 * time.Second, KeepAlive: 10 * time.Second}
+	timeout := 3 * time.Second
+	if tailnet.IsTailnetIP(net.IP(addr.Addr().AsSlice())) {
+		timeout = 15 * time.Second
+	}
+	d := net.Dialer{Timeout: timeout, KeepAlive: 10 * time.Second}
 	c, e := d.DialContext(n.ctx, "tcp4", addr.String())
 	if e != nil {
 		return e
@@ -604,17 +615,24 @@ func run(parent context.Context, in io.Reader, out io.Writer, allowHost bool) er
 		case "probe", "pair":
 			select {
 			case slots <- struct{}{}:
-				go func() {
-					defer func() { <-slots }()
-					if n.discover(cmd) != nil && cmd.Kind == "pair" {
+			go func() {
+				defer func() { <-slots }()
+				if err := n.discover(cmd); err != nil {
+					// Report probe failures too (with the address) so the client can
+					// fail fast with an accurate message instead of waiting for a
+					// blind timeout and blaming the LAN.
+					n.emit(event{"kind": "probe-failed", "address": cmd.Address, "error": err.Error()})
+					if cmd.Kind == "pair" {
 						n.emit(event{"kind": "failed", "id": cmd.Device.ID})
 					}
-				}()
-			default:
-				if cmd.Kind == "pair" {
-					n.emit(event{"kind": "failed", "id": cmd.Device.ID})
 				}
+			}()
+		default:
+			n.emit(event{"kind": "probe-failed", "address": cmd.Address, "error": "busy"})
+			if cmd.Kind == "pair" {
+				n.emit(event{"kind": "failed", "id": cmd.Device.ID})
 			}
+		}
 		}
 	}
 	return scan.Err()

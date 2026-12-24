@@ -109,6 +109,10 @@ class S {
     '连接失败，请确认两端在同一局域网',
     'Connect both devices to the same LAN',
   );
+  String lanConnectAddressFailed(String address) => _t(
+    '无法连接到 $address，请确认两端已开启 Tailscale 且防火墙允许连接',
+    'Cannot reach $address. Make sure both devices have Tailscale on and allow connections through the firewall',
+  );
   String get lanAddressHint => _t(
     '填写被控端显示的局域网地址和端口',
     'Enter the host IP and port',
@@ -1486,6 +1490,7 @@ class S {
   String get qualityMode => _t('画质模式', 'Quality mode');
   String get autoQualityMode => _t('自动（随网络调整）', 'Auto (adapts to network)');
   String get manualQualityLock => _t('手动锁定（忽略延迟）', 'Manual lock (ignore latency)');
+  String get lowBandwidthPreset => _t('省流量预设（720p · 30帧 · 2Mbps）', 'Low bandwidth (720p · 30 fps · 2 Mbps)');
   String automaticResolution(String size) => _t('自动（当前 $size）', 'Auto (current $size)');
   String currentStreamResolution(String setting, String size) =>
       _t('$setting（当前 $size）', '$setting (current $size)');
