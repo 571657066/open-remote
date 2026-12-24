@@ -130,7 +130,7 @@ func (s *hostSession) selectVideoCodec(answer *webrtc.SessionDescription) (strin
 		return "", err
 	}
 	s.codecPreference = hostio.CodecAuto
-	s.codecVerified = verified
+	s.codecVerified = slices.Clone(verified)
 	if s.videoTracks != nil {
 		for _, codec := range candidates {
 			if hostio.IsHEVCColor(codec) {
@@ -170,7 +170,12 @@ func (s *hostSession) selectVideoCodec(answer *webrtc.SessionDescription) (strin
 	// AV1 is available through manual selection. Automatic mode prefers
 	// hardware H.265 and uses H.264 for the compatibility fallback. A codec
 	// the viewer only offered for a manual attempt never starts a session.
-	candidates = slices.DeleteFunc(verified, func(codec string) bool { return codec == hostio.CodecAV1 || hostio.IsHEVCColor(codec) })
+	candidates = slices.DeleteFunc(slices.Clone(verified), func(codec string) bool { return codec == hostio.CodecAV1 || hostio.IsHEVCColor(codec) })
+	if !s.config.HardwareH265 {
+		// The host could not open an HEVC encoder, so H.264 starts the
+		// session and H.265 stays a manual choice.
+		candidates = codecLast(candidates, hostio.CodecH265)
+	}
 	if len(candidates) == 0 {
 		return "", fmt.Errorf("双方没有兼容的视频编码")
 	}
@@ -200,6 +205,20 @@ func (s *hostSession) selectVideoCodec(answer *webrtc.SessionDescription) (strin
 		}
 	}
 	return "", fmt.Errorf("无法启动兼容的视频编码器：%s", lastError)
+}
+
+// codecLast moves a codec to the end of the list and keeps the others.
+func codecLast(codecs []string, codec string) []string {
+	ordered := make([]string, 0, len(codecs))
+	for _, item := range codecs {
+		if item != codec {
+			ordered = append(ordered, item)
+		}
+	}
+	if slices.Contains(codecs, codec) {
+		ordered = append(ordered, codec)
+	}
+	return ordered
 }
 
 func (s *hostSession) codecTrackAccepted(answer *webrtc.SessionDescription, codec string) bool {
