@@ -1495,7 +1495,16 @@ class S {
     '锁定当前画质，不随网络自动降低；仍可手动改分辨率、码率、帧率',
     'Keeps current quality instead of auto-lowering on lag; you can still change resolution, bitrate and frame rate manually',
   );
-  String get lowBandwidthPreset => _t('省流量预设（720p · 30帧 · 2Mbps）', 'Low bandwidth (720p · 30 fps · 2 Mbps)');
+  String get lowBandwidthPreset =>
+      _t('省流模式（H.265 · 720p · 30帧 · <400KB/s）', 'Data saver (H.265 · 720p · 30 fps · <400 KB/s)');
+  String get lowBandwidthPresetApplied => _t(
+    '省流已生效：H.265 普通色彩、720p、30 帧、锁定 2.5 Mbps（约 305 KB/s）',
+    'Data saver active: H.265 normal colour, 720p, 30 fps, locked at 2.5 Mbps (~305 KB/s)',
+  );
+  String get lowBandwidthNoHevcHint => _t(
+    '已套用 720p 低码率；H.265 不可用，可在 设置→编解码 中检测/安装 HEVC 解码器',
+    'Applied 720p low bitrate; H.265 unavailable. Check/install HEVC in Settings → Codecs',
+  );
   String automaticResolution(String size) => _t('自动（当前 $size）', 'Auto (current $size)');
   String currentStreamResolution(String setting, String size) =>
       _t('$setting（当前 $size）', '$setting (current $size)');
@@ -1563,7 +1572,16 @@ class S {
     'Slide to preview, then tap Apply',
   );
   String get bitrate => _t('码率', 'Bitrate');
-  String bitrateLimit(int mbps) => _t('自定义上限 $mbps Mbps', 'Custom limit $mbps Mbps');
+  String bitrateLimit(num mbps) {
+    final label = mbps % 1 == 0 ? '${mbps.toInt()}' : '$mbps';
+    return '$label Mbps';
+  }
+
+  String bitratePreset(num mbps) {
+    final label = mbps % 1 == 0 ? '${mbps.toInt()}' : '$mbps';
+    final kbps = (mbps * 1000000 / 8 / 1024).round();
+    return _t('$label Mbps（约 $kbps KB/s）', '$label Mbps (~$kbps KB/s)');
+  }
   String get customBitrateLimit => _t('自定义上限', 'Custom limit');
   String get colorMode => _t('色彩模式', 'Colour mode');
   String get physicalDisplays => _t('被控显示器', 'Remote displays');

@@ -262,6 +262,10 @@ class RemoteQualityMenu {
     final hdr = stats.colorMode == 'hdr';
     final sdr = stats.sdrColor;
     final rates = mobileBitratesMbps.where((rate) => rate * 1000000 <= stats.maxBitrate);
+    final quickRates = desktopQuickBitratesMbps
+        .where((rate) => rate * 1000000 <= stats.maxBitrate)
+        .toList();
+    final extraRates = rates.where((rate) => !quickRates.contains(rate)).toList();
     ORMenuItem rate(String label, int? value) => ORMenuItem(
       label: label,
       checked: bitrate == value,
@@ -291,15 +295,15 @@ class RemoteQualityMenu {
       ),
       ORMenuItem(
         label: s.bitrate,
-        shortcut: bitrate == null ? autoBitrate : s.bitrateLimit(bitrate ~/ 1000000),
+        shortcut: bitrate == null ? autoBitrate : s.bitrateLimit(bitrate / 1000000),
         enabled: !busy,
         children: [
           rate(autoBitrate, null),
-          for (final mbps in quickBitratesMbps.where(rates.contains))
-            rate(s.bitrateLimit(mbps), mbps * 1000000),
-          if (rates.any((mbps) => !quickBitratesMbps.contains(mbps)))
+          for (final mbps in quickRates)
+            rate(s.bitratePreset(mbps), (mbps * 1000000).round()),
+          if (extraRates.isNotEmpty)
             ORMenuItem(label: s.customBitrateLimit, children: [
-              for (final mbps in rates) rate('$mbps Mbps', mbps * 1000000),
+              for (final mbps in extraRates) rate(s.bitrateLimit(mbps), mbps * 1000000),
             ]),
         ],
       ),

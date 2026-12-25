@@ -86,7 +86,9 @@ struct AmdAmfEncoder::Impl {
   bool Configure(amf::AMFComponent* component, int rate,
                  AMF_VIDEO_ENCODER_HEVC_RATE_CONTROL_METHOD_ENUM rate_control) {
     if (component->SetProperty(AMF_VIDEO_ENCODER_HEVC_USAGE, AMF_VIDEO_ENCODER_HEVC_USAGE_ULTRA_LOW_LATENCY) != AMF_OK ||
-        component->SetProperty(AMF_VIDEO_ENCODER_HEVC_QUALITY_PRESET, AMF_VIDEO_ENCODER_HEVC_QUALITY_PRESET_SPEED) != AMF_OK ||
+        // BALANCED keeps text/luma edges cleaner at low bitrates than SPEED
+        // while ULTRA_LOW_LATENCY and PRE_ANALYSIS/PREENCODE=off keep delay low.
+        component->SetProperty(AMF_VIDEO_ENCODER_HEVC_QUALITY_PRESET, AMF_VIDEO_ENCODER_HEVC_QUALITY_PRESET_BALANCED) != AMF_OK ||
         component->SetProperty(AMF_VIDEO_ENCODER_HEVC_RATE_CONTROL_METHOD, rate_control) != AMF_OK ||
         component->SetProperty(AMF_VIDEO_ENCODER_HEVC_FRAMESIZE, AMFConstructSize(width, height)) != AMF_OK ||
         component->SetProperty(AMF_VIDEO_ENCODER_HEVC_FRAMERATE, AMFConstructRate(fps, 1)) != AMF_OK ||

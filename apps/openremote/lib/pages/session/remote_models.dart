@@ -22,6 +22,13 @@ int defaultSessionFrameRate(double screenRefreshRate) {
 
 const defaultSessionBitrate = 30000000;
 const quickBitratesMbps = [2, 5, 8, 14, 30];
+/// Low-bandwidth preset: 2.5 Mbps H.265 video is ~305 KB/s of RTP payload
+/// and stays below ~400 KB/s on the VPN once protocol overhead is added.
+const lowBandwidthPresetBitrate = 2500000;
+/// Quick caps offered in the desktop quality menu (fractional steps
+/// allowed; kept separate from [quickBitratesMbps] which phone panels
+/// store in an int? field).
+const desktopQuickBitratesMbps = <num>[1, 1.5, 2, 2.5, 3, 5, 8, 14, 30];
 const _legacyStreamLimits = [
   Size(960, 540),
   Size(1280, 720),

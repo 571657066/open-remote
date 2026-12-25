@@ -18,6 +18,32 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
+  test('low bandwidth preset pins 720p30, H.265-friendly lock and 2.5 Mbps cap', () async {
+    final coord = SessionCoordinator(
+      deviceName: 'WIN-TEST',
+      connecting: false,
+      sessionId: 'sess-low-bw',
+    );
+    await coord.restorePreferences();
+    var presetCallbacks = 0;
+    coord.onApplyLowBandwidthPreset = () => presetCallbacks++;
+
+    await coord.dispatch(SessionCommand.setLowBandwidthPreset());
+
+    expect(coord.preferredStreamLimit, const Size(1280, 720));
+    expect(coord.preferredFrameRate, 30);
+    expect(coord.preferredBitrate, lowBandwidthPresetBitrate);
+    expect(lowBandwidthPresetBitrate, 2500000);
+    expect(coord.qualityLocked, isTrue);
+    expect(presetCallbacks, 1);
+
+    final latest = coord.sharedState.value;
+    expect(latest.preferredStreamLimit, const Size(1280, 720));
+    expect(latest.preferredBitrate, lowBandwidthPresetBitrate);
+    expect(latest.qualityLocked, isTrue);
+    coord.dispose();
+  });
+
   test('SessionCoordinator shares showNetworkOverlay across main and IPC child while keeping per-window stats independent', () async {
     final coord = SessionCoordinator(
       deviceName: 'WIN-TEST',

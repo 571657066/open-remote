@@ -260,6 +260,7 @@ class SessionCoordinator extends ChangeNotifier {
   VoidCallback? onSendSas;
   ValueChanged<int?>? onSetBitrate;
   ValueChanged<String>? onSetVideoCodec;
+  VoidCallback? onApplyLowBandwidthPreset;
   ValueChanged<String>? onSetDisplayMode;
   VoidCallback? onAddVirtualDisplay;
   VoidCallback? onOpenUnlockDialog;
@@ -468,6 +469,23 @@ class SessionCoordinator extends ChangeNotifier {
     preferences.write('qualityLocked', on);
     onMenuCloseRequested?.call();
     _publishStates();
+  }
+
+  /// Pins 720p30 with a 2.5 Mbps ceiling and manual lock, and asks the
+  /// active [RemoteScreen] to switch to H.265 normal colour serially.
+  void applyLowBandwidthPreset() {
+    const limit = Size(1280, 720);
+    _preferredStreamLimit = limit;
+    preferences.write('streamLimit', resolutionLabel(limit));
+    _preferredFrameRate = 30;
+    preferences.write('frameRate', 30);
+    _preferredBitrate = lowBandwidthPresetBitrate;
+    preferences.write('bitrate', lowBandwidthPresetBitrate);
+    _qualityLocked = true;
+    preferences.write('qualityLocked', true);
+    onMenuCloseRequested?.call();
+    _publishStates();
+    onApplyLowBandwidthPreset?.call();
   }
 
   void toggleSendShortcuts() {
@@ -862,10 +880,7 @@ class SessionCoordinator extends ChangeNotifier {
       case 'cmd.quality.lock':
         setQualityLock(command.args['on'] == true);
       case 'cmd.quality.lowBandwidth':
-        setPreferredStreamLimit(const Size(1280, 720));
-        setPreferredFrameRate(30);
-        setPreferredBitrate(2000000);
-        setQualityLock(true);
+        applyLowBandwidthPreset();
       case 'cmd.quality.codec':
         if (command.args['codec'] case final String codec) {
           onMenuCloseRequested?.call();

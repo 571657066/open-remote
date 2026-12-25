@@ -154,6 +154,8 @@ class RemoteScreenState extends State<RemoteScreen>
   bool _nativeVideoUnavailable = false;
   bool _colorChange = false;
   bool _restoreBitratePending = false;
+  bool _lowBandwidthCodecQueued = false;
+  bool _lowBandwidthBitrateQueued = false;
   StreamFormat? _requestedStreamFormat;
   String? _preferredFormatId;
   int? _initialHostFps;
@@ -530,6 +532,8 @@ class RemoteScreenState extends State<RemoteScreen>
     _bitrateChange = null;
     _confirmedBitrate = null;
     _restoreBitratePending = false;
+    _lowBandwidthCodecQueued = false;
+    _lowBandwidthBitrateQueued = false;
     _initialHostFps = null;
     _requestedStreamFormat = null;
     _preferredFormatId = null;
@@ -606,11 +610,38 @@ class RemoteScreenState extends State<RemoteScreen>
     if (n != null) n.value = update(n.value);
   }
 
+  /// Applies H.265 normal (4:2:0) colour, 720p/30fps and the 2.5 Mbps cap
+  /// strictly one step at a time so the host never rejects overlapping
+  /// set-codec / set-video / set requests with quality_busy.
+  void applyLowBandwidthPreset() {
+    final stats = widget.stats?.value;
+    if (_viewer == null || stats == null || !mounted) return;
+    final canH265 = stats.canSelectCodec('h265');
+    _lowBandwidthCodecQueued = canH265 &&
+        (stats.codec != 'h265' ||
+            stats.codecPreference != 'h265' ||
+            stats.sdrColor != 'normal');
+    _lowBandwidthBitrateQueued = true;
+    showSessionHint(
+      context,
+      canH265
+          ? S.of(context).lowBandwidthPresetApplied
+          : S.of(context).lowBandwidthNoHevcHint,
+      kind: SessionHintKind.info,
+    );
+    _restorePreferredQuality();
+  }
+
   void _restorePreferredQuality() {
     final stats = widget.stats?.value;
     final viewer = _viewer;
     if (stats == null || viewer == null || stats.pending || stats.codecPending ||
         widget.displays?.busy == true || _bitrateChange != null || _formatRetry != null) {
+      return;
+    }
+    if (_lowBandwidthCodecQueued) {
+      _lowBandwidthCodecQueued = false;
+      setVideoCodec('h265');
       return;
     }
     final refresh = widget.displays?.refreshMilliHz;
@@ -639,6 +670,16 @@ class RemoteScreenState extends State<RemoteScreen>
           targetFormat.fps, fixedSize: targetFormat.fixedSize, qualityLock: widget.qualityLocked);
         return;
       }
+    }
+    if (_lowBandwidthBitrateQueued) {
+      // Only send the cap once the preset format has settled, never in
+      // the same tick as a set-video request.
+      if (stats.formatReady && targetFormat != _requestedStreamFormat) {
+        return;
+      }
+      _lowBandwidthBitrateQueued = false;
+      setBitrate(lowBandwidthPresetBitrate);
+      return;
     }
     if (_restoreBitratePending) {
       _restoreBitratePending = false;

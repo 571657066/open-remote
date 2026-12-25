@@ -424,6 +424,8 @@ class _SessionPreviewPageState extends State<SessionPreviewPage>
     _coordinator.onSetBitrate = (bps) => _remoteKey.currentState?.setBitrate(bps);
     _coordinator.onSetVideoCodec = (codec) =>
         _remoteKey.currentState?.setVideoCodec(codec);
+    _coordinator.onApplyLowBandwidthPreset = () =>
+        _remoteKey.currentState?.applyLowBandwidthPreset();
     _coordinator.onSetDisplayMode = (mode) =>
         _remoteKey.currentState?.setDisplayMode(mode);
     _coordinator.onAddVirtualDisplay = () {
