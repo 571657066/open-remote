@@ -38,6 +38,7 @@
 #include "remote_channel_internal.h"
 #include "../environment_log.h"
 #include "remote_audio.h"
+#include "remote_codec_tools.h"
 #include <set>
 
 namespace openremote_native {
@@ -902,6 +903,28 @@ void OpenRemoteNativePlugin::HandleMethodCall(
 
   if (method == "deviceDetails") {
     result->Success(flutter::EncodableValue(ReadDeviceDetails()));
+    return;
+  }
+
+  if (method == "videoCodecSupport") {
+    auto shared = std::shared_ptr(std::move(result));
+    std::thread([shared] {
+      auto support = ProbeVideoCodecs();
+      channel_internal::OnMain([shared, support = std::move(support)]() mutable {
+        shared->Success(flutter::EncodableValue(support));
+      });
+    }).detach();
+    return;
+  }
+
+  if (method == "installHevcDecoder") {
+    auto shared = std::shared_ptr(std::move(result));
+    std::thread([shared] {
+      auto installed = InstallHevcDecoder();
+      channel_internal::OnMain([shared, installed = std::move(installed)]() mutable {
+        shared->Success(flutter::EncodableValue(installed));
+      });
+    }).detach();
     return;
   }
 

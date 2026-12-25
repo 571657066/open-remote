@@ -21,6 +21,7 @@ import '../pages/keyboard_settings.dart';
 import '../pages/login.dart';
 import '../pages/macos_general_settings.dart';
 import '../pages/settings.dart';
+import '../pages/video_codec_settings.dart';
 import '../pages/windows_general_settings.dart';
 import '../permissions.dart';
 import '../state.dart';
@@ -120,6 +121,11 @@ class _SettingsTabStrip extends StatelessWidget {
                 icon: Icons.palette_outlined,
                 label: s.appearance,
               ),
+              if (VideoCodecSettingsSection.supported)
+                ORIconTab(
+                  icon: Icons.memory_rounded,
+                  label: s.codecSettingsTab,
+                ),
             ],
           ),
         ),
@@ -385,6 +391,8 @@ class _SettingsTabContent extends StatelessWidget {
           ),
         ],
       ),
+      5 when VideoCodecSettingsSection.supported =>
+        const VideoCodecSettingsSection(),
       _ => AppearanceSection(appearance: g.appearance, framed: false),
     };
     return AnimatedSwitcher(

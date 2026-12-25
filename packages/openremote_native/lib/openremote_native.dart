@@ -574,6 +574,32 @@ abstract final class OpenRemoteNative {
     }
   }
 
+  /// Windows GPU hardware encode/decode probe: GPU names, vendor, driver
+  /// version, per-codec hardware encode/decode status and HEVC extension state.
+  static Future<Map<String, Object?>?> videoCodecSupport() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) return null;
+    try {
+      return await _channel.invokeMapMethod<String, Object?>('videoCodecSupport');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  /// Downloads and installs Microsoft's official HEVC Video Extensions
+  /// (signature-verified), then returns `{installOk, error?, detail?, support}`.
+  static Future<Map<String, Object?>?> installHevcDecoder() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) return null;
+    try {
+      return await _channel.invokeMapMethod<String, Object?>('installHevcDecoder');
+    } on MissingPluginException {
+      return const {'installOk': false, 'error': 'unavailable'};
+    } on PlatformException catch (e) {
+      return {'installOk': false, 'error': e.code};
+    }
+  }
+
   static Future<Map<String, Object?>?> winSetLaunchAtLogin(bool enabled) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) return null;
     return await _channel.invokeMapMethod<String, Object?>(

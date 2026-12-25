@@ -145,6 +145,9 @@ class VideoDecoder {
   static bool CanDecodeAv1(VideoSurfaces* surfaces);
   static bool CanDecodeHevc(VideoSurfaces* surfaces);
   static bool CanDecodeHevcColor(VideoSurfaces* surfaces, uint8_t color);
+  // Forgets cached probe results (e.g. after the user installs the system
+  // HEVC decoder) so the next check reflects the current machine state.
+  static void ClearDecodeProbeCache();
 
  private:
   struct Impl;

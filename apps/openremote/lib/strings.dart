@@ -1615,6 +1615,33 @@ class S {
     '主控端无法解码 H.265，已回退 H.264（请安装 HEVC 视频扩展）',
     'The viewer cannot decode H.265 and fell back to H.264 (install the HEVC video extensions)',
   );
+  String get codecSettingsTab => _t('编解码', 'Codecs');
+  String get gpuCodecTitle => _t('显卡硬件编解码检测', 'GPU hardware codec check');
+  String get gpuCodecSubtitle => _t(
+    '检测本机显卡硬件编码、硬件解码与系统解码组件；H.265 解码组件可一键安装。',
+    'Checks GPU hardware encode, hardware decode and system decoder components. Missing H.265 decoder components can be installed in one click.',
+  );
+  String get gpuCodecProbing => _t('正在检测显卡编解码能力…', 'Probing GPU codec capabilities…');
+  String get gpuCodecRecheck => _t('重新检测', 'Check again');
+  String get gpuCodecDriverUpdate => _t('显卡驱动官网', 'GPU drivers');
+  String get gpuCodecEncode => _t('硬件编码', 'Hardware encode');
+  String get gpuCodecDecode => _t('硬件解码', 'Hardware decode');
+  String get gpuCodecSupported => _t('支持', 'Supported');
+  String get gpuCodecNotSupported => _t('不支持 / 不可用', 'Not available');
+  String get gpuCodecDecoderUsable => _t('解码可用', 'Decoder ready');
+  String get gpuCodecHevcGpuOnly => _t('显卡支持，缺解码组件', 'GPU supports it; decoder missing');
+  String get gpuCodecDriverLine => _t('驱动版本', 'Driver version');
+  String get gpuCodecUnknown => _t('未识别', 'Unknown');
+  String get hevcOneClickInstall => _t('一键安装 H.265 解码组件', 'Install H.265 decoder');
+  String get hevcReinstall => _t('重装 H.265 解码组件', 'Reinstall H.265 decoder');
+  String get hevcInstalling => _t('正在下载微软官方 HEVC 解码组件并校验安装，请稍候（约 1 分钟）…', 'Downloading the official Microsoft HEVC decoder, verifying its signature and installing (about a minute)…');
+  String get hevcInstallOk => _t('H.265 解码组件已安装并检测通过', 'H.265 decoder installed and verified');
+  String get hevcInstallFailed => _t('H.265 解码组件安装失败，请检查网络后重试', 'Failed to install the H.265 decoder. Check your network and try again');
+  String get hevcInstallTimeout => _t('安装超时，请检查网络后重试', 'Installation timed out. Check your network and try again');
+  String get hevcInstallNote => _t(
+    '组件来源：微软官方 HEVC 视频扩展（免费版），安装前强制校验微软数字签名；仅当前用户安装，无需重启电脑。安装后新发起的远程连接即可使用 H.265 硬解。',
+    'Source: Microsoft official HEVC Video Extensions (free edition). Microsoft digital signature is verified before install; installed for the current user without rebooting. New sessions can use H.265 hardware decoding right after installation.',
+  );
   String get videoQualityTimeout => _t('被控端未确认画质调整，请稍后重试', 'The remote device did not confirm the video change. Try again.');
   String get customBitrate => _t('自定义码率', 'Custom bitrate');
   String get systemActions => _t('系统操作', 'System actions');

@@ -399,6 +399,13 @@ std::optional<bool> g_decode_hevc;
 std::map<uint8_t, bool> g_decode_hevc_color;
 }  // namespace
 
+void VideoDecoder::ClearDecodeProbeCache() {
+  std::lock_guard<std::mutex> lock(g_decode_probe_mutex);
+  g_decode_av1.reset();
+  g_decode_hevc.reset();
+  g_decode_hevc_color.clear();
+}
+
 bool VideoDecoder::CanDecodeAv1(VideoSurfaces* surfaces) {
   if (!surfaces) return false;
   {
