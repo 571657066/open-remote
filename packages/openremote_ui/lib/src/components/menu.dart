@@ -636,8 +636,11 @@ class _OUCascadingMenuState extends State<ORCascadingMenu> {
               rowKeys: _rowsFor(level, entries),
               onHoverItem: (i, item) => _hover(level, i, item, available),
               onItem: (i, item) {
+                // Hover already opens submenus. Clicking a parent item must
+                // only open it too: toggling here would close a submenu that
+                // the pointer's hover just opened a moment earlier.
                 if (item.hasSubmenu) {
-                  _open(level, level < _path.length && _path[level] == i ? null : i);
+                  _open(level, i);
                 }
               },
             ),

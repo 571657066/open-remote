@@ -255,7 +255,7 @@ class RemoteQualityMenu {
   List<ORMenuEntry> entries(S s) {
     final busy = displayChanging || stats.pending || stats.codecPending;
     final ready = stats.formatReady && !busy;
-    final choices = streamResolutionChoices(screenPixels, stats.extendedSizes);
+    final choices = streamResolutionChoices(screenPixels ?? stats.native ?? stats.size, stats.extendedSizes);
     final limit = effectiveStreamResolution(savedResolution, choices);
     final autoBitrate = s.automaticBitrate(automaticBitrateLimit(stats.maxBitrate));
     final bitrate = stats.bitrate;
@@ -326,6 +326,7 @@ class RemoteQualityMenu {
         ORMenuItem(
           label: s.qualityMode,
           shortcut: qualityLocked ? s.manualQualityLock : s.autoQualityMode,
+          detail: qualityLocked ? s.qualityLockManualStillEditableHint : null,
           children: [
             ORMenuItem(
               label: s.autoQualityMode,

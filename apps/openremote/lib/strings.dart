@@ -1491,6 +1491,10 @@ class S {
   String get qualityMode => _t('画质模式', 'Quality mode');
   String get autoQualityMode => _t('自动（随网络调整）', 'Auto (adapts to network)');
   String get manualQualityLock => _t('手动锁定（忽略延迟）', 'Manual lock (ignore latency)');
+  String get qualityLockManualStillEditableHint => _t(
+    '锁定当前画质，不随网络自动降低；仍可手动改分辨率、码率、帧率',
+    'Keeps current quality instead of auto-lowering on lag; you can still change resolution, bitrate and frame rate manually',
+  );
   String get lowBandwidthPreset => _t('省流量预设（720p · 30帧 · 2Mbps）', 'Low bandwidth (720p · 30 fps · 2 Mbps)');
   String automaticResolution(String size) => _t('自动（当前 $size）', 'Auto (current $size)');
   String currentStreamResolution(String setting, String size) =>

@@ -194,7 +194,13 @@ func (s *hostSession) applyBitrate() {
 	// chose to keep the picture steady even when the network degrades.
 	if s.qualityLocked {
 		lockedTarget := ceiling
-		lockedChange := s.qualityReady && (!s.rateConfirmed || lockedTarget != s.rateBaseline)
+		// Respect a learned encoder rejection limit: without it a rejected
+		// ceiling is re-queued forever and keeps s.pending occupied, which
+		// starves the user's manual resolution/fps/bitrate changes.
+		if s.rateAfterRejection > 0 {
+			lockedTarget = min(lockedTarget, s.rateAfterRejection)
+		}
+		lockedChange := s.qualityReady && lockedTarget != s.rateBaseline && now.Sub(s.lastChange) >= 250*time.Millisecond
 		s.applyTarget(now, lockedTarget, lockedChange)
 		return
 	}
@@ -897,9 +903,20 @@ func (s *hostSession) handleQualityRequest(incoming peerQuality) {
 		return
 	}
 	if request.Kind == "set-video" {
-		if !s.connected || !s.videoFormatReady || s.modePending != "" || s.pending != nil || s.pendingVideo != nil || s.displayPending != nil {
+		if !s.connected || !s.videoFormatReady || s.modePending != "" || s.pendingVideo != nil || s.displayPending != nil {
 			s.sendQuality(hostio.QualityMessage{Kind: "video-error", ID: request.ID, Error: "视频设置不可用或另一项切换正在进行", ErrorCode: hostio.ErrQualityBusy})
 			return
+		}
+		if s.pending != nil {
+			// A background automatic bitrate probe must not block a manual
+			// resolution/fps change. Late replies to the superseded request are
+			// ignored by ID mismatch in handleQualityCommand. Manual bitrate
+			// requests are still serialized below.
+			if !s.pendingAutomatic {
+				s.sendQuality(hostio.QualityMessage{Kind: "video-error", ID: request.ID, Error: "上一项调整尚未完成", ErrorCode: hostio.ErrQualityBusy})
+				return
+			}
+			s.pending, s.pendingAutomatic, s.automaticWarned = nil, false, false
 		}
 		request.FPS = capSenderFPS(request.FPS, s.senderSourceFPS())
 		s.qualityLocked = request.QualityLock
@@ -933,7 +950,12 @@ func (s *hostSession) handleQualityRequest(incoming peerQuality) {
 		}
 	}
 	request.Target = qualityTarget(ceiling, encoded, initial, s.estimateReceived)
-	if entry, ok := senderPacers.Load(s.activePeer.Load()); ok {
+	if s.qualityLocked && s.qualityReady {
+		// In manual lock mode the periodic controller targets ceiling too; use
+		// the same target here so confirmManualBitrate leaves
+		// rateBaseline == ceiling and does not trigger another rewrite.
+		request.Target = ceiling
+	} else if entry, ok := senderPacers.Load(s.activePeer.Load()); ok {
 		// The new ceiling is a wire limit too. Apply the same reserve
 		// as the automatic controller on this very first request, so
 		// the next tick need not start another encoder transaction.

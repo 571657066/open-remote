@@ -1159,7 +1159,9 @@ class SessionWindowShellState extends State<SessionWindowShell> {
                   widget.client.dispatch(SessionCommand.setVideoCodec(codec)),
                 );
               },
-              screenPixels: widget.screenPixels ?? shared.sharedStats.native,
+              screenPixels: widget.screenPixels ??
+                  shared.sharedStats.native ??
+                  shared.sharedStats.size,
               savedResolution: shared.preferredStreamLimit,
               onResolution: (limit) {
                 closeMenu();
