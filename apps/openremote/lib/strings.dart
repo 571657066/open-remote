@@ -1657,6 +1657,17 @@ class S {
   String get gpuCodecDriverLine => _t('驱动版本', 'Driver version');
   String get gpuCodecUnknown => _t('未识别', 'Unknown');
   String get hevcOneClickInstall => _t('一键安装 H.265 解码组件', 'Install H.265 decoder');
+  String get hevcOneClickReinstall => _t('一键重装 H.265 解码组件', 'Reinstall H.265 decoder');
+  String get hevcReinstalling => _t('正在卸载旧组件并重新安装官方 HEVC 解码器，请稍候…', 'Removing old HEVC decoder and reinstalling the official extension…');
+  String get hevcReinstallOk => _t('HEVC（H.265）解码组件已重装完成，可正常使用', 'HEVC (H.265) decoder reinstalled successfully');
+  String get codecBasicsTitle => _t('编码小知识（硬件编码是什么？AV1 是什么？）', 'Codec basics (hardware encoding & AV1)');
+  String get codecBasicsHardware => _t(
+    '硬件编码 / 硬件解码：把画面压缩（编码）和还原（解码）交给显卡里专门的电路处理，几乎不占 CPU、延迟更低。被控端靠硬编把画面压成视频流，主控端靠硬解把它还原显示。',
+    'Hardware encode/decode: dedicated GPU circuits compress and decode video, using almost no CPU with lower latency. The host encodes, the viewer decodes.',\n  );
+  String get codecBasicsFormats => _t(
+    'H.264：最通用但最费流量。H.265（HEVC）：同画质比 H.264 省约 40%~50% 流量，远程省带宽首选，Windows 需 HEVC 解码扩展。AV1：新一代格式，同画质比 H.265 再省约 20%~30% 流量，但硬编硬解要较新显卡（RTX 40 系、RX 7000 系、Intel Arc 或酷睿 Ultra），老显卡大多不支持硬编，低带宽远程直接用 H.265 最稳。',
+    'H.264: universal but heavy on bandwidth. H.265 (HEVC): ~40-50% smaller at the same quality, best for low-bandwidth remote desktop. AV1: ~20-30% smaller still, but hardware encode needs newer GPUs (RTX 40, RX 7000, Intel Arc / Core Ultra); H.265 is the safe low-bandwidth choice.',
+  );
   String get hevcReinstall => _t('重装 H.265 解码组件', 'Reinstall H.265 decoder');
   String get hevcInstalling => _t('正在下载微软官方 HEVC 解码组件并校验安装，请稍候（约 1 分钟）…', 'Downloading the official Microsoft HEVC decoder, verifying its signature and installing (about a minute)…');
   String get hevcInstallOk => _t('H.265 解码组件已安装并检测通过', 'H.265 decoder installed and verified');

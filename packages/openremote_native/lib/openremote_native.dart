@@ -589,10 +589,13 @@ abstract final class OpenRemoteNative {
 
   /// Downloads and installs Microsoft's official HEVC Video Extensions
   /// (signature-verified), then returns `{installOk, error?, detail?, support}`.
-  static Future<Map<String, Object?>?> installHevcDecoder() async {
+  static Future<Map<String, Object?>?> installHevcDecoder({bool reinstall = false}) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) return null;
     try {
-      return await _channel.invokeMapMethod<String, Object?>('installHevcDecoder');
+      return await _channel.invokeMapMethod<String, Object?>(
+        'installHevcDecoder',
+        {'reinstall': reinstall},
+      );
     } on MissingPluginException {
       return const {'installOk': false, 'error': 'unavailable'};
     } on PlatformException catch (e) {

@@ -572,7 +572,7 @@ void OpenRemoteNativePlugin::ShowFromTray(HWND hwnd) {
   if (!hwnd) return;
   ::ShowWindow(hwnd, ::IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
   ::SetForegroundWindow(hwnd);
-  RemoveTrayIcon();
+  EnsureTrayIcon(hwnd);  // Tray icon stays visible even when the window is open.
 }
 
 void OpenRemoteNativePlugin::ShowTrayMenu(HWND hwnd) {
@@ -656,6 +656,9 @@ std::optional<LRESULT> OpenRemoteNativePlugin::HandleWindowProc(HWND hwnd, UINT 
     ::ShowWindow(hwnd, SW_HIDE);
     channel_->InvokeMethod("trayAction", std::make_unique<flutter::EncodableValue>("hidden"));
     return 0;
+  }
+  if (message == WM_SHOWWINDOW && wparam != 0) {
+    EnsureTrayIcon(hwnd);
   }
   if (message == WM_DESTROY) {
     RemoveTrayIcon();
@@ -918,9 +921,16 @@ void OpenRemoteNativePlugin::HandleMethodCall(
   }
 
   if (method == "installHevcDecoder") {
+    bool reinstall = false;
+    if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+      auto it = args->find(flutter::EncodableValue("reinstall"));
+      if (it != args->end()) {
+        if (const auto* b = std::get_if<bool>(&it->second)) reinstall = *b;
+      }
+    }
     auto shared = std::shared_ptr(std::move(result));
-    std::thread([shared] {
-      auto installed = InstallHevcDecoder();
+    std::thread([shared, reinstall] {
+      auto installed = InstallHevcDecoder(reinstall);
       channel_internal::OnMain([shared, installed = std::move(installed)]() mutable {
         shared->Success(flutter::EncodableValue(installed));
       });
@@ -1399,13 +1409,11 @@ void OpenRemoteNativePlugin::HandleMethodCall(
     const auto* peers = std::get_if<std::string>(call.arguments());
     if (peers && !peers->empty()) {
       terminal_peers_ = *peers;
-      EnsureTrayIcon(Window());
-      UpdateTrayTip();
     } else {
       terminal_peers_.clear();
-      RemoveTrayIcon();
-      if (close_to_tray_ && !::IsWindowVisible(Window())) EnsureTrayIcon(Window());
     }
+    EnsureTrayIcon(Window());
+    UpdateTrayTip();
     result->Success();
     return;
   }
@@ -1430,7 +1438,9 @@ void OpenRemoteNativePlugin::HandleMethodCall(
       return;
     }
     close_to_tray_ = (*action == "tray");
-    if (!close_to_tray_) RemoveTrayIcon();
+    // Keep the tray icon visible by default regardless of close action;
+    // this also runs at startup from CloseToTray.sync().
+    EnsureTrayIcon(Window());
     result->Success();
     return;
   }

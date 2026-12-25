@@ -318,7 +318,7 @@ class RemoteQualityMenu {
               checked: savedFrameRate == null,
               onTap: () => onFrameRate?.call(null),
             ),
-            for (final fps in const [30, 45, 60, 90])
+            for (final fps in const [15, 30, 45, 60, 90])
               ORMenuItem(
                 label: s.fps(fps),
                 checked: savedFrameRate == fps,

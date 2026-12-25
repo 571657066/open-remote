@@ -63,16 +63,16 @@ class _VideoCodecSettingsSectionState extends State<VideoCodecSettingsSection> {
     });
   }
 
-  Future<void> _install() async {
+  Future<void> _install({bool reinstall = false}) async {
     if (_busy) return;
     final s = S.of(context);
     setState(() {
       _installing = true;
-      _banner = s.hevcInstalling;
+      _banner = reinstall ? s.hevcReinstalling : s.hevcInstalling;
       _bannerError = false;
       _errorDetail = null;
     });
-    final result = await OpenRemoteNative.installHevcDecoder();
+    final result = await OpenRemoteNative.installHevcDecoder(reinstall: reinstall);
     if (!mounted) return;
     final fresh = result == null ? null : _map(result['support']);
     final ok = result?['installOk'] == true;
@@ -83,7 +83,7 @@ class _VideoCodecSettingsSectionState extends State<VideoCodecSettingsSection> {
       if (fresh != null && fresh.isNotEmpty) _support = fresh;
       _bannerError = !ok;
       _banner = ok
-          ? s.hevcInstallOk
+          ? (reinstall ? s.hevcReinstallOk : s.hevcInstallOk)
           : error == 'timeout'
           ? s.hevcInstallTimeout
           : s.hevcInstallFailed;
@@ -333,6 +333,26 @@ class _VideoCodecSettingsSectionState extends State<VideoCodecSettingsSection> {
             ),
           ),
         ],
+        const SizedBox(height: ORSpace.md),
+        ORCard(
+          padding: const EdgeInsets.all(ORSpace.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(s.codecBasicsTitle, style: t.body.copyWith(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 6),
+              Text(
+                s.codecBasicsHardware,
+                style: t.caption.copyWith(color: c.textSecondary, height: 1.45),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                s.codecBasicsFormats,
+                style: t.caption.copyWith(color: c.textSecondary, height: 1.45),
+              ),
+            ],
+          ),
+        ),
         if (_banner != null) ...[
           const SizedBox(height: ORSpace.md),
           Text(_banner!, style: t.caption.copyWith(color: bannerColor)),
@@ -357,6 +377,14 @@ class _VideoCodecSettingsSectionState extends State<VideoCodecSettingsSection> {
               size: ORButtonSize.small,
               loading: _probing,
               onPressed: _busy ? null : () => unawaited(_probe()),
+            ),
+            ORButton(
+              label: s.hevcOneClickReinstall,
+              icon: Icons.restart_alt_rounded,
+              variant: ORButtonVariant.secondary,
+              size: ORButtonSize.small,
+              loading: _installing,
+              onPressed: _busy ? null : () => unawaited(_install(reinstall: true)),
             ),
             if (vendor != 'other')
               ORButton(

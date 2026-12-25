@@ -67,19 +67,28 @@ struct AmdAmfEncoder::Impl {
     return static_cast<amf_int64>(rate) * vbv_ms / 1000;
   }
 
-  static bool SetRates(amf::AMFComponent* component, int rate, int previous) {
+  // Low-bitrate sessions save average budget on static desktops and spend
+  // it on short bursts (typing, scrolling, window drags) instead of
+  // crushing every burst with QP. Average stays at TARGET_BITRATE.
+  int PeakRate(int rate) const {
+    return vbv_ms > 100 ? rate + rate / 2 : rate;
+  }
+
+  bool SetRates(amf::AMFComponent* component, int rate, int previous) {
     // Maintain peak >= target throughout the update.
-    return rate >= previous ? SetChecked(component, kPeak, rate) && SetChecked(component, kTarget, rate)
-                            : SetChecked(component, kTarget, rate) && SetChecked(component, kPeak, rate);
+    const int peak = PeakRate(rate);
+    const int prev_peak = PeakRate(previous);
+    return peak >= prev_peak ? SetChecked(component, kPeak, peak) && SetChecked(component, kTarget, rate)
+                             : SetChecked(component, kTarget, rate) && SetChecked(component, kPeak, peak);
   }
 
   void LogRate(const char* action, bool cbr_fallback, int requested) {
     if (!log) return;
     const double effective_ms = vbv_bits >= 0 && target > 0 ? 1000.0 * vbv_bits / target : -1.0;
     std::fprintf(log, "AMD AMF rate_control=%s vbv_buffer_bits=%lld cbr_fallback=%d "
-                      "action=%s target_bps=%d requested_bps=%d vbv_runtime=%d vbv_effective_ms=%.2f\n",
+                      "action=%s target_bps=%d peak_bps=%d requested_bps=%d vbv_runtime=%d vbv_effective_ms=%.2f\n",
                  mode == kCbr ? "CBR" : "PEAK_CONSTRAINED_VBR", static_cast<long long>(vbv_bits),
-                 cbr_fallback, action, target, requested, vbv_runtime, effective_ms);
+                 cbr_fallback, action, target, PeakRate(target), requested, vbv_runtime, effective_ms);
     std::fflush(log);
   }
 
@@ -112,10 +121,10 @@ struct AmdAmfEncoder::Impl {
     component->SetProperty(AMF_VIDEO_ENCODER_HEVC_NOMINAL_RANGE, static_cast<amf_int64>(AMF_VIDEO_ENCODER_HEVC_NOMINAL_RANGE_STUDIO));
     return component->Init(amf::AMF_SURFACE_NV12, width, height) == AMF_OK &&
            PropertyMatches(component, AMF_VIDEO_ENCODER_HEVC_USAGE, AMF_VIDEO_ENCODER_HEVC_USAGE_ULTRA_LOW_LATENCY) &&
-           PropertyMatches(component, AMF_VIDEO_ENCODER_HEVC_QUALITY_PRESET, AMF_VIDEO_ENCODER_HEVC_QUALITY_PRESET_SPEED) &&
+           PropertyMatches(component, AMF_VIDEO_ENCODER_HEVC_QUALITY_PRESET, AMF_VIDEO_ENCODER_HEVC_QUALITY_PRESET_BALANCED) &&
            PropertyMatches(component, AMF_VIDEO_ENCODER_HEVC_RATE_CONTROL_METHOD, rate_control) &&
            (rate_control == kCbr || (PropertyMatches(component, kTarget, rate) &&
-                                    PropertyMatches(component, kPeak, rate) &&
+                                    PropertyMatches(component, kPeak, PeakRate(rate)) &&
                                     PropertyMatches(component, kVbv, VbvBits(rate))));
   }
 
@@ -175,7 +184,9 @@ std::unique_ptr<AmdAmfEncoder> AmdAmfEncoder::Open(ID3D11Device* device, int wid
     state->width = width;
     state->height = height;
     state->fps = fps;
-    state->vbv_ms = kVbrVbvMs;
+    // 500 ms VBV + 1.5x peak on <=6 Mbps targets keeps bursts sharp;
+    // high-bitrate targets keep the tight 100 ms low-latency envelope.
+    state->vbv_ms = bitrate > 0 && bitrate <= 6000000 ? 500 : kVbrVbvMs;
     state->log = log;
     if (!state->OpenComponent(state->session.factory, bitrate, kPeakVbr, false) &&
         !state->OpenComponent(state->session.factory, bitrate, kCbr, true)) return nullptr;

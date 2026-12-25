@@ -16,6 +16,6 @@ flutter::EncodableMap ProbeVideoCodecs();
 // Microsoft Store CDN mirror listing, verifies the Microsoft Authenticode
 // signature, installs it per user, and returns a fresh ProbeVideoCodecs() map
 // plus installOk / exitCode / detail fields. Runs on a worker thread.
-flutter::EncodableMap InstallHevcDecoder();
+flutter::EncodableMap InstallHevcDecoder(bool reinstall = false);
 
 }  // namespace openremote_native

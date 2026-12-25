@@ -224,14 +224,14 @@ std::wstring Base64(const std::vector<uint8_t>& data) {
   return wide;
 }
 
-std::wstring BuildHevcInstallScript() {
+std::wstring BuildHevcInstallScript(bool reinstall) {
   const std::string script = R"ORPS($ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $build = __BUILD__
 
 function Run-HevcInstall {
-  param([int]$build)
+  param([int]$build, [int]$reinstall = 0)
   $body = "type=ProductId&url=9N4WGH0Z6VHQ&ring=Retail&lang=zh-CN"
   try {
     $resp = Invoke-WebRequest -Uri "https://store.rg-adguard.net/api/GetFiles" -Method POST -Body $body -ContentType "application/x-www-form-urlencoded" -Headers @{ "Origin" = "https://store.rg-adguard.net"; "Referer" = "https://store.rg-adguard.net/" } -UseBasicParsing -TimeoutSec 45
@@ -281,6 +281,12 @@ function Run-HevcInstall {
         $code = 15
       } else {
         $installed = $false
+        if ($reinstall -eq 1) {
+          # Uninstall only after the new package is downloaded and signature-verified.
+          Get-AppxPackage -Name 'Microsoft.HEVCVideoExtension' -ErrorAction SilentlyContinue |
+            Remove-AppxPackage -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 1
+        }
         try {
           Add-AppxPackage -Path $dest -ForceApplicationShutdown -ErrorAction Stop
           $installed = $true
@@ -314,7 +320,7 @@ function Run-HevcInstall {
   return $code
 }
 
-$out = Run-HevcInstall -build $build
+$out = Run-HevcInstall -build $build -reinstall __REINSTALL__
 $rc = [int](@($out)[-1])
 if ($rc -eq 0) {
   Write-Output "OR_OK"
@@ -327,6 +333,9 @@ exit $rc
   const std::string placeholder = "__BUILD__";
   const auto pos = numbered.find(placeholder);
   if (pos != std::string::npos) numbered.replace(pos, placeholder.size(), std::to_string(OsBuildNumber()));
+  const std::string reinstall_ph = "__REINSTALL__";
+  const auto rpos = numbered.find(reinstall_ph);
+  if (rpos != std::string::npos) numbered.replace(rpos, reinstall_ph.size(), reinstall ? "1" : "0");
   return channel_internal::Wide(numbered);
 }
 
@@ -427,9 +436,9 @@ flutter::EncodableMap ProbeVideoCodecs() {
   return ProbeVideoCodecsInternal();
 }
 
-flutter::EncodableMap InstallHevcDecoder() {
+flutter::EncodableMap InstallHevcDecoder(bool reinstall) {
   bool timed_out = false;
-  const std::string raw = RunPowerShellScript(BuildHevcInstallScript(), 300000, &timed_out);
+  const std::string raw = RunPowerShellScript(BuildHevcInstallScript(reinstall), 300000, &timed_out);
 
   // Give the AppX deployment service a moment to register the COM activators,
   // then re-probe decoders from scratch.

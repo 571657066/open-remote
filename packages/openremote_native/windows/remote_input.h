@@ -299,11 +299,36 @@ class RemoteInput {
     if (!down && keys_.count(code) == 0) return;
     INPUT input{};
     input.type = INPUT_KEYBOARD;
-    input.ki.wVk = code == kNumpadEnter ? VK_RETURN : code;
-    input.ki.wScan = static_cast<WORD>(::MapVirtualKeyW(input.ki.wVk, MAPVK_VK_TO_VSC));
-    input.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
-    if (Extended(code)) input.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
     input.ki.dwExtraInfo = kInjectedInput;
+    if (code == VK_PAUSE) {
+      // Pause/Break has a multi-byte E1 sequence; let the OS synthesize it.
+      input.ki.wVk = VK_PAUSE;
+      input.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
+    } else {
+      // Inject by hardware scan code (wVk = 0 + KEYEVENTF_SCANCODE), exactly
+      // like a physical key press. Virtual-key injection lets Windows remap
+      // VK_RSHIFT/VK_RCONTROL through the active layout, which breaks right
+      // Shift/Ctrl chords in games, IMEs and raw-input applications.
+      WORD scan = 0;
+      bool extended = Extended(code);
+      if (code == kNumpadEnter) {
+        scan = 0x1C;
+        extended = true;
+      } else {
+        scan = static_cast<WORD>(::MapVirtualKeyW(code, MAPVK_VK_TO_VSC) & 0xFF);
+      }
+      if (scan != 0) {
+        input.ki.wVk = 0;
+        input.ki.wScan = scan;
+        input.ki.dwFlags = KEYEVENTF_SCANCODE | (down ? 0 : KEYEVENTF_KEYUP);
+        if (extended) input.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+      } else {
+        input.ki.wVk = code;
+        input.ki.wScan = static_cast<WORD>(::MapVirtualKeyW(code, MAPVK_VK_TO_VSC) & 0xFF);
+        input.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
+        if (extended) input.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+      }
+    }
     if (::SendInput(1, &input, sizeof(INPUT)) != 1) return;
     if (down) {
       keys_.insert(code);
