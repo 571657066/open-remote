@@ -330,7 +330,8 @@ mixin _OpenRemoteAuthMixin on _OpenRemoteClientBase {
       poll: m['poll'] as String,
       check: m['check'] as String,
       expires: m['expires'] as int,
-      link: origin.replace(path: '/authorize', fragment: 'scan=$code'),
+      link: origin.replace(
+          path: '${origin.path}/authorize', fragment: 'scan=$code'),
     );
   }
 

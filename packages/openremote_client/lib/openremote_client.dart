@@ -222,16 +222,21 @@ abstract class _OpenRemoteClientBase {
         parsed.userInfo.isNotEmpty ||
         parsed.hasQuery ||
         parsed.hasFragment ||
-        (parsed.path.isNotEmpty && parsed.path != '/') ||
         (parsed.hasPort && (parsed.port <= 0 || parsed.port > 65535)) ||
         !(scheme == 'https' ||
             (scheme == 'http' && _isPrivateHost(parsed.host)))) {
+      throw const ORClientFailure(ORClientFailure.invalidServer);
+    }
+    // Allow a reverse-proxy sub-path such as https://host.example.com/or.
+    final basePath = parsed.path.replaceAll(RegExp(r'/+$'), '');
+    if (basePath.split('/').any((seg) => seg == '..')) {
       throw const ORClientFailure(ORClientFailure.invalidServer);
     }
     return Uri(
       scheme: scheme,
       host: parsed.host.toLowerCase(),
       port: parsed.hasPort ? parsed.port : null,
+      path: basePath,
     );
   }
 
@@ -306,7 +311,8 @@ abstract class _OpenRemoteClientBase {
     Duration timeout = _baseTimeout,
   }) async {
     final origin = server ?? _requireServer();
-    final request = http.Request(method, origin.replace(path: path, query: query))
+    final request = http.Request(
+        method, origin.replace(path: '${origin.path}$path', query: query))
       ..followRedirects = false
       ..maxRedirects = 0
       ..headers['Accept'] = 'application/json';
@@ -401,7 +407,8 @@ abstract class _OpenRemoteClientBase {
     required int generation,
   }) async {
     try {
-      final request = http.Request('GET', origin.replace(path: path))
+      final request =
+          http.Request('GET', origin.replace(path: '${origin.path}$path'))
         ..followRedirects = false
         ..headers['Accept'] = accept
         ..headers['Authorization'] = 'Bearer $token';

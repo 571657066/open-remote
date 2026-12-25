@@ -45,8 +45,8 @@ void main() {
         throwsA(isA<ORClientFailure>()),
       );
       expect(
-        () => OpenRemoteClient.normalizeServer('https://example.com/path'),
-        throwsA(isA<ORClientFailure>()),
+        OpenRemoteClient.normalizeServer('https://example.com/or/').toString(),
+        'https://example.com/or',
       );
       expect(
         () => OpenRemoteClient.normalizeServer('https://u@example.com'),
