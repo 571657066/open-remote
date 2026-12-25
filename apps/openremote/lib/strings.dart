@@ -1572,7 +1572,9 @@ class S {
     'Slide to preview, then tap Apply',
   );
   String get bitrate => _t('码率', 'Bitrate');
-  String bitrateLimit(num mbps) {
+  String bitrateLimit(int mbps) => _t('自定义上限 $mbps Mbps', 'Custom limit $mbps Mbps');
+
+  String bitrateCapLabel(num mbps) {
     final label = mbps % 1 == 0 ? '${mbps.toInt()}' : '$mbps';
     return '$label Mbps';
   }

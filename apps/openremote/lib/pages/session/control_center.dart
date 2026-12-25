@@ -295,7 +295,7 @@ class RemoteQualityMenu {
       ),
       ORMenuItem(
         label: s.bitrate,
-        shortcut: bitrate == null ? autoBitrate : s.bitrateLimit(bitrate / 1000000),
+        shortcut: bitrate == null ? autoBitrate : s.bitrateCapLabel(bitrate / 1000000),
         enabled: !busy,
         children: [
           rate(autoBitrate, null),
@@ -303,7 +303,7 @@ class RemoteQualityMenu {
             rate(s.bitratePreset(mbps), (mbps * 1000000).round()),
           if (extraRates.isNotEmpty)
             ORMenuItem(label: s.customBitrateLimit, children: [
-              for (final mbps in extraRates) rate(s.bitrateLimit(mbps), mbps * 1000000),
+              for (final mbps in extraRates) rate(s.bitrateCapLabel(mbps), mbps * 1000000),
             ]),
         ],
       ),
