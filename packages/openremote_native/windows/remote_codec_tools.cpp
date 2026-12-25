@@ -12,7 +12,6 @@
 #include <dxgi1_2.h>
 #include <mfapi.h>
 #include <mfidl.h>
-#include <mfuuid.h>
 #include <mferror.h>
 #include <wmcodecdsp.h>
 #include <wrl/client.h>
