@@ -1663,7 +1663,8 @@ class S {
   String get codecBasicsTitle => _t('编码小知识（硬件编码是什么？AV1 是什么？）', 'Codec basics (hardware encoding & AV1)');
   String get codecBasicsHardware => _t(
     '硬件编码 / 硬件解码：把画面压缩（编码）和还原（解码）交给显卡里专门的电路处理，几乎不占 CPU、延迟更低。被控端靠硬编把画面压成视频流，主控端靠硬解把它还原显示。',
-    'Hardware encode/decode: dedicated GPU circuits compress and decode video, using almost no CPU with lower latency. The host encodes, the viewer decodes.',\n  );
+    'Hardware encode/decode: dedicated GPU circuits compress and decode video, using almost no CPU with lower latency. The host encodes, the viewer decodes.',
+  );
   String get codecBasicsFormats => _t(
     'H.264：最通用但最费流量。H.265（HEVC）：同画质比 H.264 省约 40%~50% 流量，远程省带宽首选，Windows 需 HEVC 解码扩展。AV1：新一代格式，同画质比 H.265 再省约 20%~30% 流量，但硬编硬解要较新显卡（RTX 40 系、RX 7000 系、Intel Arc 或酷睿 Ultra），老显卡大多不支持硬编，低带宽远程直接用 H.265 最稳。',
     'H.264: universal but heavy on bandwidth. H.265 (HEVC): ~40-50% smaller at the same quality, best for low-bandwidth remote desktop. AV1: ~20-30% smaller still, but hardware encode needs newer GPUs (RTX 40, RX 7000, Intel Arc / Core Ultra); H.265 is the safe low-bandwidth choice.',
