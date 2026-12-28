@@ -313,6 +313,7 @@ abstract class _OpenRemoteClientBase {
     String? query,
     int responseLimit = _responseLimit,
     Duration timeout = _baseTimeout,
+    bool allowGatewayRetry = true,
   }) async {
     final origin = server ?? _requireServer();
     final request = http.Request(
@@ -347,6 +348,28 @@ abstract class _OpenRemoteClientBase {
     }
     final rawText = utf8.decode(body, allowMalformed: true).trim();
     if (rawText == 'invalid token') {
+      final refresher = fnosGatewayAutoRefresh;
+      if (allowGatewayRetry && refresher != null) {
+        var refreshed = false;
+        try {
+          refreshed = await refresher(origin);
+        } catch (_) {
+          refreshed = false;
+        }
+        if (refreshed) {
+          return _send(
+            method,
+            path,
+            server: server,
+            token: token,
+            json: json,
+            query: query,
+            responseLimit: responseLimit,
+            timeout: timeout,
+            allowGatewayRetry: false,
+          );
+        }
+      }
       throw const ORClientFailure(
         'gateway_auth_required',
         '飞牛网关需要登录通行证：请点击「服务器地址」，在「登录飞牛通行证」里登录一次飞牛账号',
@@ -487,6 +510,10 @@ class OpenRemoteClient extends _OpenRemoteClientBase
 
 /// Returns the cached fnOS unified gateway Cookie header for [uri], if any.
 String gatewayCookieForUrl(Uri uri) => gw.gatewayCookieFor(uri);
+
+/// Optional hook to silently re-authenticate against fnOS and rewrite the
+/// shared cookie cache when a gateway request is rejected with `invalid token`.
+Future<bool> Function(Uri uri)? fnosGatewayAutoRefresh;
 
 class _GatewayCookieHttpClient extends http.BaseClient {
   _GatewayCookieHttpClient(this._inner);

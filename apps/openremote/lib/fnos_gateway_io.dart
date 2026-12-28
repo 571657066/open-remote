@@ -115,6 +115,67 @@ Future<FnosGatewayLoginResult> loginFnosGateway({
   }
 }
 
+Future<bool>? _silentRefreshInFlight;
+DateTime _lastSilentRefreshAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+/// Re-authenticates to fnOS using the credentials already cached in
+/// fnos-gateway.json, coalescing concurrent callers so only one helper process
+/// runs at a time. Returns true when a fresh cookie has been saved.
+Future<bool> refreshFnosGatewaySilently(Uri uri) async {
+  final running = _silentRefreshInFlight;
+  if (running != null) return running;
+  if (DateTime.now().difference(_lastSilentRefreshAt).inSeconds < 15) {
+    return true;
+  }
+  final completer = Completer<bool>();
+  _silentRefreshInFlight = completer.future;
+  try {
+    final p = _filePath();
+    if (p.isEmpty) {
+      completer.complete(false);
+      return completer.future;
+    }
+    final raw = jsonDecode(await File(p).readAsString());
+    if (raw is! Map) {
+      completer.complete(false);
+      return completer.future;
+    }
+    final server = (raw['server'] as String?) ?? '';
+    final username = (raw['username'] as String?) ?? '';
+    final password = (raw['password'] as String?) ?? '';
+    final su = Uri.tryParse(server);
+    if (su == null || username.isEmpty || password.isEmpty) {
+      completer.complete(false);
+      return completer.future;
+    }
+    final sameHost = su.scheme == uri.scheme &&
+        su.host.toLowerCase() == uri.host.toLowerCase() &&
+        (su.port == uri.port || (su.hasPort == false && uri.hasPort == false));
+    final basePath = su.path.replaceAll(RegExp(r'/$'), '');
+    final pathOk = basePath.isEmpty ||
+        uri.path == basePath ||
+        uri.path.startsWith('$basePath/');
+    if (!sameHost || !pathOk) {
+      completer.complete(false);
+      return completer.future;
+    }
+    final result = await loginFnosGateway(
+      server: server,
+      username: username,
+      password: password,
+    );
+    if (result.ok) {
+      _lastSilentRefreshAt = DateTime.now();
+    }
+    completer.complete(result.ok);
+  } catch (_) {
+    if (!completer.isCompleted) completer.complete(false);
+  } finally {
+    _silentRefreshInFlight = null;
+  }
+  return completer.future;
+}
+
 Future<bool> clearFnosGateway() async {
   try {
     final p = _filePath();

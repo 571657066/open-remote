@@ -25,6 +25,7 @@ import 'device_tool_runtime.dart';
 import 'device_update_receiver.dart';
 import 'host_name.dart';
 import 'mock.dart';
+import 'fnos_gateway.dart';
 import 'lan_directory.dart';
 import 'network_path.dart';
 import 'logging/app_logger.dart';
@@ -92,6 +93,9 @@ class AppState extends ChangeNotifier {
     : client = client ?? OpenRemoteClient(),
       updates = updates ?? ReleaseUpdates() {
     this.updates.addListener(notifyListeners);
+    if (!kIsWeb) {
+      fnosGatewayAutoRefresh = refreshFnosGatewaySilently;
+    }
   }
 
   final ORAppearance appearance;

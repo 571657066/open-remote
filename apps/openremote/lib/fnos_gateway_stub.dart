@@ -25,4 +25,6 @@ Future<FnosGatewayLoginResult> loginFnosGateway({
 }) async =>
     const FnosGatewayLoginResult(false, '当前平台不支持本地飞牛登录');
 
+Future<bool> refreshFnosGatewaySilently(Uri uri) async => false;
+
 Future<bool> clearFnosGateway() async => false;
