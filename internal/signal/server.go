@@ -61,6 +61,9 @@ type ServerConfig struct {
 	// FlutterWebDirectory optionally serves a separately built Flutter viewer.
 	// The embedded legacy client remains available at the root path.
 	FlutterWebDirectory string
+	// TurnTunnelTarget is a loopback TURN TCP address exposed via WebSocket at
+	// /api/turn-ws for single-port HTTPS reverse proxies. Empty disables it.
+	TurnTunnelTarget string
 }
 
 type broker struct {
@@ -167,6 +170,9 @@ func newServer(config ServerConfig) (http.Handler, *broker) {
 	mux.HandleFunc("GET /api/compatibility", b.compatibility)
 	mux.HandleFunc("GET /api/host", b.host)
 	mux.HandleFunc("GET /api/controller", b.controller)
+	if config.TurnTunnelTarget != "" {
+		mux.HandleFunc("GET /api/turn-ws", b.turnWebSocket)
+	}
 	mux.HandleFunc("GET /api/account/host", b.accountHost)
 	mux.HandleFunc("GET /api/account/files", b.accountFilesHost)
 	mux.HandleFunc("GET /api/account/terminal", func(w http.ResponseWriter, r *http.Request) {

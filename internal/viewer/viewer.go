@@ -276,6 +276,7 @@ func RunLoopback(ctx context.Context, origin string, input io.Reader, out io.Wri
 
 type viewerSession struct {
 	origin              string
+	token               string
 	multiScreen         multiScreenViewer
 	windowRemote        windowRemoteViewer
 	observeStreamHealth bool
@@ -530,8 +531,13 @@ func runWithCodecs(ctx context.Context, origin string, includeLoopback bool, cod
 	accepted.Handoff = resumeHandoff && accepted.ICERestart && accepted.Handoff && accepted.ResumeID != ""
 	startupStage("accepted")
 	out.event(Event{Kind: "accepted", State: "negotiating", Mode: accepted.Mode, Profile: accepted.Profile, Audio: accepted.Audio, Files: accepted.Files, Clipboard: accepted.Clipboard})
+	viewerToken := ""
+	if account {
+		viewerToken = join.Token
+	}
 	s := &viewerSession{
 		origin:              origin,
+		token:               viewerToken,
 		multiScreen:         multiScreenViewer{enabled: join.MultiScreen && !loopbackOnly && (accepted.Mode == sigproto.ModeControl || accepted.Mode == sigproto.ModeView)},
 		windowRemote:        windowRemoteViewer{enabled: join.WindowRemote && !loopbackOnly && (accepted.Mode == sigproto.ModeControl || accepted.Mode == sigproto.ModeView)},
 		observeStreamHealth: join.ObserveStreamHealth && (accepted.Mode == sigproto.ModeControl || accepted.Mode == sigproto.ModeView),
@@ -624,6 +630,11 @@ func runWithCodecs(ctx context.Context, origin string, includeLoopback bool, cod
 func (s *viewerSession) createInitialPeer() error {
 	se := webrtc.SettingEngine{}
 	rtc.ConfigureSettings(&se, s.includeLoopback, s.loopbackOnly, hostio.ClipboardWireMax)
+	if s.token != "" && rtc.NeedsTurnWSTunnel(s.accepted.ICEServers) {
+		if d, err := rtc.TurnWSDialer(s.origin, s.token); err == nil {
+			se.SetICEProxyDialer(d)
+		}
+	}
 	rtc.ConfigureRestartChecks(&se, s.accepted.ICERestart)
 	rtc.ConfigureNomination(&se, s.accepted, s.canRejoin)
 	if s.accepted.Handoff {

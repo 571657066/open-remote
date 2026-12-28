@@ -96,7 +96,7 @@ func (e *nackBudgetEstimator) rawTargetBitrate() int {
 	return e.BandwidthEstimator.GetTargetBitrate()
 }
 
-func newSender(loopback, loopbackOnly bool, approved sigproto.Message, profile sigproto.Profile, reports chan int) (*webrtc.PeerConnection, error) {
+func newSender(loopback, loopbackOnly bool, approved sigproto.Message, profile sigproto.Profile, reports chan int, origin, accountToken string) (*webrtc.PeerConnection, error) {
 	engine := &webrtc.MediaEngine{}
 	registry := &interceptor.Registry{}
 	if err := engine.RegisterDefaultCodecs(); err != nil {
@@ -162,6 +162,11 @@ func newSender(loopback, loopbackOnly bool, approved sigproto.Message, profile s
 	}
 	registry.Add(senderOriginal{})
 	settings := peerSettings(loopback)
+	if accountToken != "" && rtc.NeedsTurnWSTunnel(approved.ICEServers) {
+		if d, err := rtc.TurnWSDialer(origin, accountToken); err == nil {
+			settings.SetICEProxyDialer(d)
+		}
+	}
 	rtc.ConfigureRestartChecks(&settings, approved.ICERestart)
 	if !loopbackOnly {
 		rtc.ConfigureNomination(&settings, approved, approved.Account)

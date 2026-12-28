@@ -234,6 +234,8 @@ func serve(ctx context.Context, args []string) error {
 	stun := flags.String("stun-url", "", "optional STUN URL: stun:host:port")
 	turn := flags.String("turn-url", "", "optional TURN URL: turn:host:port?transport=udp")
 	turnTCP := flags.String("turn-tcp-url", "", "optional TCP TURN URL: turn:host:port?transport=tcp")
+	turnWSTunnel := flags.Bool("turn-ws-tunnel", false, "bridge authenticated WebSocket /api/turn-ws to the local TURN TCP listener")
+	turnWSTarget := flags.String("turn-ws-target", "127.0.0.1:3478", "loopback TURN TCP address bridged by -turn-ws-tunnel")
 	statsURL := flags.String("relay-stats-url", "", "loopback relay /stats URL")
 	relayOnly := flags.Bool("relay-only", false, "require TURN for both peers")
 	noRelay := flags.Bool("disable-relay", false, "never offer TURN: peers connect directly or not at all, overriding -turn-url")
@@ -336,7 +338,11 @@ func serve(ctx context.Context, args []string) error {
 		}
 		stats = &signal.RelayStats{Context: ctx, URL: *statsURL, Token: turnrelay.StatsToken(secret)}
 	}
-	broker := signal.NewServer(signal.ServerConfig{RelayStats: stats, TrustedProxy: trustedProxy, RelayOnly: *relayOnly, RelayDisabled: *noRelay, RelayVideoBitrate: *relayKbps * 1000, MaxSession: *maxSession, MaxConnections: *maxConnections, HostKey: hostKey, Accounts: accounts, Mailer: mailer, AdminEmails: adminEmails, UpdatesDirectory: *updatesDir, Compatibility: compatibility, FlutterWebDirectory: *flutterWebDir, IssueICE: func(expiry time.Time) []signal.ICEServer {
+	turnTunnelTarget := ""
+	if *turnWSTunnel {
+		turnTunnelTarget = *turnWSTarget
+	}
+	broker := signal.NewServer(signal.ServerConfig{RelayStats: stats, TrustedProxy: trustedProxy, RelayOnly: *relayOnly, RelayDisabled: *noRelay, RelayVideoBitrate: *relayKbps * 1000, MaxSession: *maxSession, MaxConnections: *maxConnections, HostKey: hostKey, Accounts: accounts, Mailer: mailer, AdminEmails: adminEmails, UpdatesDirectory: *updatesDir, Compatibility: compatibility, FlutterWebDirectory: *flutterWebDir, TurnTunnelTarget: turnTunnelTarget, IssueICE: func(expiry time.Time) []signal.ICEServer {
 		var servers []signal.ICEServer
 		if *stun != "" {
 			servers = append(servers, signal.ICEServer{URLs: []string{*stun}})

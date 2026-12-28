@@ -109,16 +109,17 @@ type Event struct {
 }
 
 type hostSession struct {
-	diag       hostDiagnostics
-	heartbeat  <-chan time.Time
-	recovery   rtc.Recovery
-	ctx        context.Context
-	config     Config
-	events     *eventWriter
-	frames     <-chan hostio.Frame
-	localFail  <-chan error
-	messages   <-chan sigproto.Message
-	signalFail <-chan error
+	diag         hostDiagnostics
+	heartbeat    <-chan time.Time
+	recovery     rtc.Recovery
+	ctx          context.Context
+	config       Config
+	accountToken string
+	events       *eventWriter
+	frames       <-chan hostio.Frame
+	localFail    <-chan error
+	messages     <-chan sigproto.Message
+	signalFail   <-chan error
 
 	multiScreen     multiScreenHost
 	multiScreenOpen chan struct{}
@@ -674,6 +675,7 @@ func (w *hostWorker) runRequest(parent context.Context, request sigproto.Message
 		heartbeat:      w.heartbeat,
 		ctx:            ctx,
 		config:         config,
+		accountToken:   w.registration.Token,
 		events:         events,
 		frames:         frames,
 		localFail:      localFailure,
@@ -719,7 +721,7 @@ func (s *hostSession) setupPeer(receiver *filetransfer.Receiver, writeSignal fun
 	if s.approved.RelayOnly {
 		senderProfile = s.relayProfile
 	}
-	pc, err := newSender(s.config.IncludeLoopback, s.config.LoopbackOnly, s.approved, senderProfile, bitrateReports)
+	pc, err := newSender(s.config.IncludeLoopback, s.config.LoopbackOnly, s.approved, senderProfile, bitrateReports, s.config.Origin, s.accountToken)
 	if err != nil {
 		return err
 	}
