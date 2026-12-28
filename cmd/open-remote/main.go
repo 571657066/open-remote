@@ -222,6 +222,7 @@ func serve(ctx context.Context, args []string) error {
 	listen := flags.String("listen", "127.0.0.1:8080", "HTTP listen address")
 	auditDays := flags.Int("audit-retention-days", signal.DefaultAuditDays, "days of audit events to retain")
 	proxyIP := flags.String("trusted-proxy-ip", "", "IP of a reverse proxy that overwrites X-Real-IP")
+	mailLogCodes := flags.Bool("mail-log-codes", false, "log email verification codes to server log when SMTP is not configured (self-hosted local use)")
 	maxAccounts := flags.Int("max-accounts", signal.DefaultMaxAccounts, "accounts the server registers at most")
 	maxConnections := flags.Int("max-connections", signal.DefaultMaxConnections, "WebSockets open at once; an online device uses up to four, and each needs a file descriptor")
 	accountDir := flags.String("account-dir", "", "persistent directory for accounts and devices")
@@ -322,7 +323,7 @@ func serve(ctx context.Context, args []string) error {
 			return fmt.Errorf("open account store: %w", err)
 		}
 	}
-	mailer, err := mailerFromEnv(accounts != nil && loopbackHost(listenerHost) && trustedProxy == nil && hostKey == "")
+	mailer, err := mailerFromEnv(accounts != nil && ((loopbackHost(listenerHost) && trustedProxy == nil && hostKey == "") || *mailLogCodes))
 	if err != nil {
 		return fmt.Errorf("configure SMTP mailer: %w", err)
 	}
