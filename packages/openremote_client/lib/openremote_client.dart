@@ -480,7 +480,7 @@ class OpenRemoteClient extends _OpenRemoteClientBase
 }
 
 /// Returns the cached fnOS unified gateway Cookie header for [uri], if any.
-String gatewayCookieForUrl(Uri uri) => gatewayCookieFor(uri);
+String gatewayCookieForUrl(Uri uri) => gw.gatewayCookieFor(uri);
 
 class _GatewayCookieHttpClient extends http.BaseClient {
   _GatewayCookieHttpClient(this._inner);
@@ -489,7 +489,7 @@ class _GatewayCookieHttpClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) {
     if (!request.headers.containsKey('Cookie') && !request.headers.containsKey('cookie')) {
-      final cookie = gatewayCookieFor(request.url);
+      final cookie = gw.gatewayCookieFor(request.url);
       if (cookie.isNotEmpty) request.headers['Cookie'] = cookie;
     }
     return _inner.send(request);
