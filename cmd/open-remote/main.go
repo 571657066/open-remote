@@ -223,6 +223,7 @@ func serve(ctx context.Context, args []string) error {
 	auditDays := flags.Int("audit-retention-days", signal.DefaultAuditDays, "days of audit events to retain")
 	proxyIP := flags.String("trusted-proxy-ip", "", "IP of a reverse proxy that overwrites X-Real-IP")
 	mailLogCodes := flags.Bool("mail-log-codes", false, "log email verification codes to server log when SMTP is not configured (self-hosted local use)")
+	pathPrefix := flags.String("path-prefix", "", "optional URL path prefix also accepted (for reverse proxies that keep the prefix)")
 	maxAccounts := flags.Int("max-accounts", signal.DefaultMaxAccounts, "accounts the server registers at most")
 	maxConnections := flags.Int("max-connections", signal.DefaultMaxConnections, "WebSockets open at once; an online device uses up to four, and each needs a file descriptor")
 	accountDir := flags.String("account-dir", "", "persistent directory for accounts and devices")
@@ -354,7 +355,24 @@ func serve(ctx context.Context, args []string) error {
 		}
 		return servers
 	}})
-	srv := &http.Server{Addr: *listen, Handler: broker, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10, BaseContext: func(net.Listener) context.Context { return ctx }}
+	var rootHandler http.Handler = broker
+	if p := strings.Trim(strings.TrimSpace(*pathPrefix), "/"); p != "" {
+		prefix := "/" + p
+		rootHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == prefix || strings.HasPrefix(r.URL.Path, prefix+"/") {
+				r2 := r.Clone(r.Context())
+				r2.URL.Path = strings.TrimPrefix(r.URL.Path, prefix)
+				if r2.URL.Path == "" {
+					r2.URL.Path = "/"
+				}
+				r2.URL.RawPath = ""
+				broker.ServeHTTP(w, r2)
+				return
+			}
+			broker.ServeHTTP(w, r)
+		})
+	}
+	srv := &http.Server{Addr: *listen, Handler: rootHandler, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10, BaseContext: func(net.Listener) context.Context { return ctx }}
 	srv.ConnContext = signal.LegacyProxyContext(*listen, *accountDir, trustedProxy)
 	go func() {
 		<-ctx.Done()
