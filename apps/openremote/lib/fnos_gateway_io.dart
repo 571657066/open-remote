@@ -133,12 +133,12 @@ Future<bool> refreshFnosGatewaySilently(Uri uri) async {
     final p = _filePath();
     if (p.isEmpty) {
       completer.complete(false);
-      return completer.future;
+      return await completer.future;
     }
     final raw = jsonDecode(await File(p).readAsString());
     if (raw is! Map) {
       completer.complete(false);
-      return completer.future;
+      return await completer.future;
     }
     final server = (raw['server'] as String?) ?? '';
     final username = (raw['username'] as String?) ?? '';
@@ -146,7 +146,7 @@ Future<bool> refreshFnosGatewaySilently(Uri uri) async {
     final su = Uri.tryParse(server);
     if (su == null || username.isEmpty || password.isEmpty) {
       completer.complete(false);
-      return completer.future;
+      return await completer.future;
     }
     final sameHost = su.scheme == uri.scheme &&
         su.host.toLowerCase() == uri.host.toLowerCase() &&
@@ -157,7 +157,7 @@ Future<bool> refreshFnosGatewaySilently(Uri uri) async {
         uri.path.startsWith('$basePath/');
     if (!sameHost || !pathOk) {
       completer.complete(false);
-      return completer.future;
+      return await completer.future;
     }
     final result = await loginFnosGateway(
       server: server,
