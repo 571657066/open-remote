@@ -358,6 +358,12 @@ abstract class _OpenRemoteClientBase {
         final m = jsonDecode(utf8.decode(body));
         if (m is Map && m['error'] is String) message = m['error'] as String;
       } catch (_) {}
+      if (message == null &&
+          (response.statusCode == 502 ||
+              response.statusCode == 503 ||
+              response.statusCode == 504)) {
+        message = '飞牛网关已验证通行证，但还没连上 OpenRemote 容器（HTTP ${response.statusCode}）：请到飞牛应用中心确认 OpenRemote 为「运行中」，稍等 10 秒再点检测';
+      }
       final code = switch (response.statusCode) {
         401 => ORClientFailure.notAuthenticated,
         410 => ORClientFailure.expired,

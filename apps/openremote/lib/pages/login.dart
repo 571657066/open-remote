@@ -1118,11 +1118,12 @@ class _ServerAddressEditorState extends State<_ServerAddressEditor> {
       message = s.serverReachable;
       reachable = true;
     } on ORClientFailure catch (error) {
-      message = switch (error.code) {
-        ORClientFailure.invalidServer => s.invalidServer,
-        ORClientFailure.network => s.networkError,
-        _ => s.serverUnexpectedResponse,
-      };
+      if (error.code == 'gateway_auth_required') {
+        _fnosExpanded = true;
+        message = '飞牛网关需要先登录通行证：请在下方卡片填飞牛账号密码并点「登录飞牛」（也可以先点「保存」存下地址）';
+      } else {
+        message = describeFailure(s, error);
+      }
     }
     if (!mounted) return;
     setState(() {

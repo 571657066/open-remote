@@ -380,6 +380,11 @@ func serve(ctx context.Context, args []string) error {
 						r2.URL.Path = "/"
 					}
 					r2.URL.RawPath = ""
+					if r2.URL.Path == "/" {
+						w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+						_, _ = w.Write([]byte("OpenRemote server is running. Use the desktop client to connect.\n"))
+						return
+					}
 					broker.ServeHTTP(w, r2)
 					return
 				}
