@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:openremote_client/openremote_client.dart';
 import 'package:openremote_ui/openremote_ui.dart';
 
+import '../fnos_gateway.dart';
 import '../host_name.dart';
 import '../state.dart';
 import '../strings.dart';
@@ -856,10 +857,248 @@ class _ServerAddressEditorState extends State<_ServerAddressEditor> {
   bool _reachable = false;
   String? _result;
 
+  final _fnosUser = TextEditingController();
+  final _fnosPass = TextEditingController();
+  final _fnosOtp = TextEditingController();
+  bool _fnosExpanded = false;
+  bool _fnosBusy = false;
+  bool _fnosLoggedIn = false;
+  bool _showFnosOtp = false;
+  String _fnosUserLabel = '';
+  String? _fnosMessage;
+  bool _fnosMessageOk = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _address.addListener(_onAddressChanged);
+    unawaited(_loadFnosStatus());
+  }
+
   @override
   void dispose() {
+    _address.removeListener(_onAddressChanged);
     _address.dispose();
+    _fnosUser.dispose();
+    _fnosPass.dispose();
+    _fnosOtp.dispose();
     super.dispose();
+  }
+
+  bool _isGatewayAddress(String raw) {
+    final u = Uri.tryParse(raw.trim());
+    return u != null && u.path.startsWith('/app/');
+  }
+
+  void _onAddressChanged() {
+    final gw = _isGatewayAddress(_address.text);
+    if (gw && !_fnosExpanded && !_fnosLoggedIn) {
+      setState(() => _fnosExpanded = true);
+    } else {
+      setState(() {});
+    }
+  }
+
+  Future<void> _loadFnosStatus() async {
+    final st = await readFnosGatewayStatus();
+    if (!mounted) return;
+    setState(() {
+      _fnosLoggedIn = st.loggedIn;
+      _fnosUserLabel = st.username;
+      if (st.username.isNotEmpty && _fnosUser.text.isEmpty) {
+        _fnosUser.text = st.username;
+      }
+      if (_isGatewayAddress(_address.text) && !st.loggedIn) {
+        _fnosExpanded = true;
+      }
+    });
+  }
+
+  Future<void> _loginFnos() async {
+    final address = _address.text.trim();
+    if (address.isEmpty) {
+      setState(() {
+        _fnosMessage = '请先填写上面的服务器地址（飞牛统一网关地址形如 https://域名/app/openremote）';
+        _fnosMessageOk = false;
+      });
+      return;
+    }
+    if (_fnosUser.text.trim().isEmpty || _fnosPass.text.isEmpty) {
+      setState(() {
+        _fnosMessage = '请填写飞牛账号和密码';
+        _fnosMessageOk = false;
+        _fnosExpanded = true;
+      });
+      return;
+    }
+    setState(() {
+      _fnosBusy = true;
+      _fnosMessage = null;
+    });
+    final r = await loginFnosGateway(
+      server: address,
+      username: _fnosUser.text.trim(),
+      password: _fnosPass.text,
+      otp: _fnosOtp.text.trim(),
+    );
+    if (!mounted) return;
+    if (r.ok) {
+      setState(() {
+        _fnosBusy = false;
+        _fnosLoggedIn = true;
+        _fnosUserLabel = _fnosUser.text.trim();
+        _fnosPass.clear();
+        _fnosOtp.clear();
+        _fnosExpanded = false;
+        _fnosMessage = '飞牛通行证已获取，OpenRemote 界面与后台远程连接都会自动携带';
+        _fnosMessageOk = true;
+      });
+      await _check();
+    } else {
+      setState(() {
+        _fnosBusy = false;
+        _fnosExpanded = true;
+        if (r.error.contains('二次验证')) _showFnosOtp = true;
+        _fnosMessage = r.error;
+        _fnosMessageOk = false;
+      });
+    }
+  }
+
+  Future<void> _clearFnos() async {
+    await clearFnosGateway();
+    if (!mounted) return;
+    setState(() {
+      _fnosLoggedIn = false;
+      _fnosMessage = '已清除本机缓存的飞牛通行证';
+      _fnosMessageOk = true;
+    });
+  }
+
+  Widget _fnosGatewaySection(BuildContext context) {
+    final c = context.or.colors;
+    final t = context.or.text;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(ORSpace.md),
+          decoration: BoxDecoration(
+            color: Color.lerp(c.surface, c.textTertiary, 0.08),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: c.textTertiary.withValues(alpha: 0.25)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(AppIcons.shield, size: 16, color: c.accent),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '登录飞牛通行证（公网 /app/ 地址专用）',
+                      style: t.label.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  Text(
+                    _fnosLoggedIn ? '已登录' : '未登录',
+                    style: t.caption.copyWith(color: _fnosLoggedIn ? c.online : c.textTertiary),
+                  ),
+                ],
+              ),
+              const SizedBox(height: ORSpace.xs),
+              if (!_fnosExpanded) ...[
+                Text(
+                  _fnosLoggedIn
+                      ? '飞牛账号 $_fnosUserLabel 的 Cookie 已保存，本机与后台远控进程自动共用'
+                      : '服务器地址以 /app/ 开头时，需先登录一次飞牛获取通行证 Cookie',
+                  style: t.caption.copyWith(color: c.textTertiary),
+                ),
+                const SizedBox(height: ORSpace.xs),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: ORButton(
+                    label: _fnosLoggedIn ? '重新登录飞牛' : '登录飞牛获取通行证',
+                    variant: ORButtonVariant.ghost,
+                    size: ORButtonSize.small,
+                    onPressed: _fnosBusy ? null : () => setState(() => _fnosExpanded = true),
+                  ),
+                ),
+              ] else ...[
+                const SizedBox(height: ORSpace.xs),
+                Text(
+                  '填 NAS 的飞牛登录账号密码（仅保存在你自己电脑本地，用于通行证过期自动续期），登录后软件自动带 Cookie 访问。',
+                  style: t.caption.copyWith(color: c.textTertiary),
+                ),
+                const SizedBox(height: ORSpace.sm),
+                ORTextField(
+                  controller: _fnosUser,
+                  placeholder: '飞牛账号',
+                  prefixIcon: AppIcons.account,
+                  dense: true,
+                ),
+                const SizedBox(height: ORSpace.sm),
+                ORTextField(
+                  controller: _fnosPass,
+                  placeholder: '飞牛密码',
+                  prefixIcon: AppIcons.lock,
+                  obscure: true,
+                  dense: true,
+                  onSubmitted: (_) {
+                    if (!_fnosBusy) _loginFnos();
+                  },
+                ),
+                if (_showFnosOtp) ...[
+                  const SizedBox(height: ORSpace.sm),
+                  ORTextField(
+                    controller: _fnosOtp,
+                    placeholder: '飞牛二次验证码（6 位动态码）',
+                    dense: true,
+                  ),
+                ],
+                const SizedBox(height: ORSpace.sm),
+                Row(
+                  children: [
+                    ORButton(
+                      label: _fnosBusy ? '正在登录飞牛…' : '登录飞牛',
+                      size: ORButtonSize.small,
+                      onPressed: _fnosBusy ? null : _loginFnos,
+                    ),
+                    if (_fnosLoggedIn) ...[
+                      const SizedBox(width: ORSpace.sm),
+                      ORButton(
+                        label: '清除',
+                        variant: ORButtonVariant.ghost,
+                        size: ORButtonSize.small,
+                        onPressed: _fnosBusy ? null : _clearFnos,
+                      ),
+                    ],
+                    const Spacer(),
+                    ORButton(
+                      label: '收起',
+                      variant: ORButtonVariant.ghost,
+                      size: ORButtonSize.small,
+                      onPressed: () => setState(() => _fnosExpanded = false),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (_fnosMessage != null) ...[
+          const SizedBox(height: ORSpace.sm),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              _fnosMessage!,
+              style: t.caption.copyWith(color: _fnosMessageOk ? c.online : c.danger),
+            ),
+          ),
+        ],
+      ],
+    );
   }
 
   void _clearResult(String _) => setState(() => _result = null);
@@ -941,6 +1180,8 @@ class _ServerAddressEditorState extends State<_ServerAddressEditor> {
             ),
           ),
         ),
+        const SizedBox(height: ORSpace.md),
+        _fnosGatewaySection(context),
         if (AppState.defaultServer.isNotEmpty && address != AppState.defaultServer) ...[
           const SizedBox(height: ORSpace.sm),
           Align(
@@ -996,7 +1237,7 @@ class _ServerAddressEditorState extends State<_ServerAddressEditor> {
     }
     return ORDialog(
       title: s.serverAddress,
-      width: 400,
+      width: 460,
       closeTooltip: s.cancel,
       actions: [
         ORButton(

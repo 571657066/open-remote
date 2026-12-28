@@ -23,6 +23,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"github.com/pepedd864/open-remote/internal/appenv"
+	"github.com/pepedd864/open-remote/internal/fnosgw"
 	"github.com/pepedd864/open-remote/internal/signal/proto"
 )
 
@@ -104,6 +105,18 @@ func dialWithRoute(ctx context.Context, origin, role string, options *websocket.
 	}
 	if options == nil {
 		options = &websocket.DialOptions{}
+	} else {
+		cloned := *options
+		hdr := make(http.Header, len(options.HTTPHeader))
+		for k, v := range options.HTTPHeader {
+			hdr[k] = append([]string(nil), v...)
+		}
+		cloned.HTTPHeader = hdr
+		options = &cloned
+	}
+	oldCookie := fnosgw.CookieFor(endpoint)
+	if oldCookie != "" && options.HTTPHeader.Get("Cookie") == "" {
+		options.HTTPHeader.Set("Cookie", oldCookie)
 	}
 	clients, ordered, err := signalHTTPClients()
 	if err != nil {
@@ -159,6 +172,21 @@ func dialWithRoute(ctx context.Context, origin, role string, options *websocket.
 			return nil, fmt.Errorf("无法验证信令服务器证书")
 		}
 		if response != nil {
+			// fnOS unified gateway rejects missing/expired cookies with HTTP 200
+			// and body "invalid token" (or 401/403). Refresh once and retry.
+			if (response.StatusCode == http.StatusOK || response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden) &&
+				(strings.HasPrefix(endpoint, "wss://") || oldCookie != "") {
+				refreshCtx, rcancel := context.WithTimeout(ctx, 20*time.Second)
+				newCookie, rerr := fnosgw.RefreshForServer(refreshCtx, endpoint)
+				rcancel()
+				if rerr == nil && newCookie != "" && newCookie != oldCookie {
+					options.HTTPHeader.Set("Cookie", newCookie)
+					if conn2, _, err2 := websocket.Dial(ctx, endpoint, options); err2 == nil {
+						conn2.SetReadLimit(proto.MessageLimit)
+						return conn2, nil
+					}
+				}
+			}
 			if response.StatusCode == http.StatusProxyAuthRequired {
 				return nil, fmt.Errorf("系统代理需要身份验证，暂不支持")
 			}

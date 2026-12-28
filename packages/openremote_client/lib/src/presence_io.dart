@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'gateway_cookie_io.dart';
 import 'http_client_io.dart';
 
 /// Keeps this device online on the account: a WebSocket to
@@ -57,8 +58,12 @@ class PresenceConnection {
       try {
         final device = _registered && _refreshDevice != null ? await _refreshDevice() : _device;
         if (_closed) break;
+        final gwCookie = gatewayCookieFor(url);
         final socket = await WebSocket.connect(url.toString(),
-                headers: {'Authorization': 'Bearer $_token'}, customClient: http)
+                headers: {
+                  'Authorization': 'Bearer $_token',
+                  if (gwCookie.isNotEmpty) 'Cookie': gwCookie,
+                }, customClient: http)
             .timeout(const Duration(seconds: 10));
         if (_closed) {
           await socket.close();

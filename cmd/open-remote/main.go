@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	osSignal "os/signal"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"strconv"
@@ -147,6 +148,12 @@ func main() {
 		err = lan.Run(ctx, os.Stdin, os.Stdout)
 	case "device-tools":
 		err = devicetools.Run(ctx, os.Stdin, os.Stdout)
+	case "fnos-auth":
+		if err := runFnosAuth(ctx, args); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	case "app-update":
 		err = appupdate.Run(ctx, args, os.Stdout)
 	case "signal":
@@ -223,7 +230,8 @@ func serve(ctx context.Context, args []string) error {
 	auditDays := flags.Int("audit-retention-days", signal.DefaultAuditDays, "days of audit events to retain")
 	proxyIP := flags.String("trusted-proxy-ip", "", "IP of a reverse proxy that overwrites X-Real-IP")
 	mailLogCodes := flags.Bool("mail-log-codes", false, "log email verification codes to server log when SMTP is not configured (self-hosted local use)")
-	pathPrefix := flags.String("path-prefix", "", "optional URL path prefix also accepted (for reverse proxies that keep the prefix)")
+	pathPrefix := flags.String("path-prefix", "", "optional comma-separated URL path prefixes also accepted (for reverse proxies that keep the prefix)")
+	unixListen := flags.String("unix-listen", "", "optional Unix domain socket path to serve alongside TCP (for fnOS unified gateway)")
 	maxAccounts := flags.Int("max-accounts", signal.DefaultMaxAccounts, "accounts the server registers at most")
 	maxConnections := flags.Int("max-connections", signal.DefaultMaxConnections, "WebSockets open at once; an online device uses up to four, and each needs a file descriptor")
 	accountDir := flags.String("account-dir", "", "persistent directory for accounts and devices")
@@ -356,18 +364,25 @@ func serve(ctx context.Context, args []string) error {
 		return servers
 	}})
 	var rootHandler http.Handler = broker
-	if p := strings.Trim(strings.TrimSpace(*pathPrefix), "/"); p != "" {
-		prefix := "/" + p
+	var prefixes []string
+	for _, raw := range strings.Split(*pathPrefix, ",") {
+		if p := strings.Trim(strings.TrimSpace(raw), "/"); p != "" {
+			prefixes = append(prefixes, "/"+p)
+		}
+	}
+	if len(prefixes) > 0 {
 		rootHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == prefix || strings.HasPrefix(r.URL.Path, prefix+"/") {
-				r2 := r.Clone(r.Context())
-				r2.URL.Path = strings.TrimPrefix(r.URL.Path, prefix)
-				if r2.URL.Path == "" {
-					r2.URL.Path = "/"
+			for _, prefix := range prefixes {
+				if r.URL.Path == prefix || strings.HasPrefix(r.URL.Path, prefix+"/") {
+					r2 := r.Clone(r.Context())
+					r2.URL.Path = strings.TrimPrefix(r.URL.Path, prefix)
+					if r2.URL.Path == "" {
+						r2.URL.Path = "/"
+					}
+					r2.URL.RawPath = ""
+					broker.ServeHTTP(w, r2)
+					return
 				}
-				r2.URL.RawPath = ""
-				broker.ServeHTTP(w, r2)
-				return
 			}
 			broker.ServeHTTP(w, r)
 		})
@@ -380,6 +395,25 @@ func serve(ctx context.Context, args []string) error {
 		defer cancel()
 		_ = srv.Shutdown(stop)
 	}()
+	if sock := strings.TrimSpace(*unixListen); sock != "" {
+		_ = os.MkdirAll(filepath.Dir(sock), 0o777)
+		_ = os.Remove(sock)
+		uln, uerr := net.Listen("unix", sock)
+		if uerr != nil {
+			return fmt.Errorf("listen unix socket %s: %w", sock, uerr)
+		}
+		_ = os.Chmod(sock, 0o666)
+		defer func() {
+			_ = uln.Close()
+			_ = os.Remove(sock)
+		}()
+		go func() {
+			if err := srv.Serve(uln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Printf("signal unix socket serve error: %v", err)
+			}
+		}()
+		log.Printf("signal listening on unix socket %s", sock)
+	}
 	listener, err := net.Listen("tcp", *listen)
 	if err != nil {
 		return err

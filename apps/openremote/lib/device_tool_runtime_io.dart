@@ -318,7 +318,7 @@ class _ToolStream {
     final origin = Uri.parse(session.server);
     final url = origin.replace(
       scheme: origin.scheme == 'https' ? 'wss' : 'ws',
-      path: '/api/account/tools/$route/$id',
+      path: '${origin.path.replaceAll(RegExp(r'/$'), '')}/api/account/tools/$route/$id',
     );
     final http = HttpClient()
       ..connectionTimeout = const Duration(seconds: 8)
@@ -329,7 +329,10 @@ class _ToolStream {
     try {
       final ws = await WebSocket.connect(
         url.toString(),
-        headers: {'Authorization': 'Bearer ${session.token}'},
+        headers: {
+          'Authorization': 'Bearer ${session.token}',
+          if (gatewayCookieForUrl(url) case final gc when gc.isNotEmpty) 'Cookie': gc,
+        },
         customClient: http,
         compression: CompressionOptions.compressionOff,
       );

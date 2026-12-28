@@ -21,6 +21,8 @@ import 'src/http_client_stub.dart'
 import 'src/presence_stub.dart'
     if (dart.library.io) 'src/presence_io.dart'
     if (dart.library.js_interop) 'src/presence_web.dart';
+import 'src/gateway_cookie_stub.dart'
+    if (dart.library.io) 'src/gateway_cookie_io.dart' as gw;
 
 part 'src/models.dart';
 part 'src/auth.dart';
@@ -33,7 +35,9 @@ abstract class _OpenRemoteClientBase {
   _OpenRemoteClientBase({http.Client? httpClient, bool? presence})
     : _proxy = ProxySettings(),
       _presenceEnabled = presence ?? httpClient == null {
-    _client = httpClient ?? createHttpClient(OpenRemoteClient.isPrivateHost, _proxy);
+    _client = _GatewayCookieHttpClient(
+      httpClient ?? createHttpClient(OpenRemoteClient.isPrivateHost, _proxy),
+    );
   }
 
   final bool _presenceEnabled;
@@ -341,6 +345,13 @@ abstract class _OpenRemoteClientBase {
     } catch (e) {
       throw ORClientFailure(ORClientFailure.network, null, _formatCause(e));
     }
+    final rawText = utf8.decode(body, allowMalformed: true).trim();
+    if (rawText == 'invalid token') {
+      throw const ORClientFailure(
+        'gateway_auth_required',
+        '飞牛网关需要登录通行证：请点击「服务器地址」，在「登录飞牛通行证」里登录一次飞牛账号',
+      );
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       String? message;
       try {
@@ -466,4 +477,27 @@ class OpenRemoteClient extends _OpenRemoteClientBase
   static String _shortCause(Object e) => _OpenRemoteClientBase._formatCause(e);
 
   static const _timeout = _OpenRemoteClientBase._baseTimeout;
+}
+
+/// Returns the cached fnOS unified gateway Cookie header for [uri], if any.
+String gatewayCookieForUrl(Uri uri) => gatewayCookieFor(uri);
+
+class _GatewayCookieHttpClient extends http.BaseClient {
+  _GatewayCookieHttpClient(this._inner);
+  final http.Client _inner;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    if (!request.headers.containsKey('Cookie') && !request.headers.containsKey('cookie')) {
+      final cookie = gatewayCookieFor(request.url);
+      if (cookie.isNotEmpty) request.headers['Cookie'] = cookie;
+    }
+    return _inner.send(request);
+  }
+
+  @override
+  void close() {
+    _inner.close();
+    super.close();
+  }
 }

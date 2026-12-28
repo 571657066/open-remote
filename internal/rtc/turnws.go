@@ -18,6 +18,7 @@ import (
 	"github.com/coder/websocket"
 	"golang.org/x/net/proxy"
 
+	"github.com/pepedd864/open-remote/internal/fnosgw"
 	sigproto "github.com/pepedd864/open-remote/internal/signal/proto"
 )
 
@@ -89,7 +90,20 @@ func (d *turnWSDialer) Dial(_, _ string) (net.Conn, error) {
 	if d.token != "" {
 		headers.Set("Authorization", "Bearer "+d.token)
 	}
+	oldCookie := fnosgw.CookieFor(d.endpoint)
+	if oldCookie != "" {
+		headers.Set("Cookie", oldCookie)
+	}
 	ws, _, err := websocket.Dial(ctx, d.endpoint, &websocket.DialOptions{HTTPHeader: headers})
+	if err != nil && (oldCookie != "" || strings.HasPrefix(d.endpoint, "wss://")) {
+		refreshCtx, rcancel := context.WithTimeout(context.Background(), 20*time.Second)
+		newCookie, rerr := fnosgw.RefreshForServer(refreshCtx, d.endpoint)
+		rcancel()
+		if rerr == nil && newCookie != "" && newCookie != oldCookie {
+			headers.Set("Cookie", newCookie)
+			ws, _, err = websocket.Dial(ctx, d.endpoint, &websocket.DialOptions{HTTPHeader: headers})
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
