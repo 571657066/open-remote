@@ -410,7 +410,10 @@ func serve(ctx context.Context, args []string) error {
 	srv := &http.Server{Addr: *listen, Handler: rootHandler, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10, BaseContext: func(net.Listener) context.Context { return ctx }}
 	legacyConnCtx := signal.LegacyProxyContext(*listen, *accountDir, trustedProxy)
 	srv.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
-		return signal.GatewayConnContext(legacyConnCtx(ctx, c), c)
+		if legacyConnCtx != nil {
+			ctx = legacyConnCtx(ctx, c)
+		}
+		return signal.GatewayConnContext(ctx, c)
 	}
 	go func() {
 		<-ctx.Done()
