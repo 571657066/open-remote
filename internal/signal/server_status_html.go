@@ -69,9 +69,16 @@ const serverStatusHTML = `<!doctype html>
   .modal-h { padding: 15px 18px; border-bottom: 1px solid #e5e7eb; display: flex; justify-content: space-between; align-items: center; }
   .modal-b { padding: 14px 18px; overflow-y: auto; flex: 1; }
   .modal-f { padding: 12px 18px; border-top: 1px solid #e5e7eb; display: flex; justify-content: flex-end; gap: 8px; }
-  .ditem { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 7px; cursor: pointer; }
-  .ditem:hover { background: #f3f6ff; }
-  .dicon { color: #d97706; font-size: 17px; }
+  .ditem { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #eef0f3; border-radius: 7px; margin-bottom: 6px; cursor: pointer; background: #fff; }
+  .ditem:hover { background: #eff6ff; border-color: #bfdbfe; }
+  .dicon { font-size: 17px; }
+  .root-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .root-bar button { padding: 4px 10px; font-size: 12px; background: #f8fafc; }
+  .picker-input-row { display: flex; gap: 8px; margin-bottom: 10px; }
+  .picker-input-row input { flex: 1; min-width: 0; }
+  .picker-status { font-size: 12.5px; color: #2563eb; background: #eff6ff; border-radius: 6px; padding: 7px 10px; margin-top: 10px; word-break: break-all; }
+  .picker-status.err { color: #b91c1c; background: #fef2f2; }
+  #pickerList { max-height: 290px; overflow-y: auto; border: 1px solid #f1f3f5; border-radius: 8px; padding: 6px; }
   .kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 20px; margin-top: 10px; font-size: 12.5px; color: #4b5563; }
 </style>
 </head>
@@ -94,7 +101,7 @@ const serverStatusHTML = `<!doctype html>
   <div class="cards">
     <div class="stat"><div class="k">在线设备</div><div class="v" id="sOnline">—</div><div class="n" id="sUptime">运行时长 —</div></div>
     <div class="stat"><div class="k">当前远控会话</div><div class="v" id="sSess">0</div><div class="n" id="sPaths">直连 0 · 中继 0</div></div>
-    <div class="stat"><div class="k">信令连接数</div><div class="v"><span id="sConn">—</span> <span class="u" id="sConnLim"></span></div><div class="n">WebSocket 长连接占用</div></div>
+    <div class="stat"><div class="k">信令连接数</div><div class="v"><span id="sConn">—</span> <span class="u" id="sConnLim"></span></div><div class="n">连到本服务的信令长连接（局域网直连不走这里）</div></div>
     <div class="stat"><div class="k">飞牛统一网关通道</div><div class="v" style="font-size:19px" id="sSock">检测中…</div><div class="n mono" id="sEntry">入口 /app/openremote</div></div>
   </div>
 
@@ -156,19 +163,27 @@ const serverStatusHTML = `<!doctype html>
   <div class="muted" style="text-align:center;margin-top:18px">页面每 10 秒自动刷新一次状态（页面最小化时暂停） · 通过飞牛通行证 Cookie 鉴权访问</div>
 </div>
 
-<div class="modal-mask" id="pickerMask" onclick="if(event.target===this)closePicker()">
+<div class="modal-mask" id="pickerMask">
   <div class="modal">
-    <div class="modal-h"><strong>选择 NAS 本地日志目录</strong><button class="sm" onclick="closePicker()">关闭</button></div>
+    <div class="modal-h"><strong>选择 NAS 本地日志目录</strong><button class="sm" id="btnPickerCloseX">关闭</button></div>
     <div class="modal-b">
-      <div class="row" style="margin-bottom:8px">
-        <button class="sm" onclick="browseTo(pickerParent)">返回上一级</button>
-        <span class="mono muted" id="pickerPath">根目录</span>
+      <div class="muted" style="margin-bottom:6px">常用位置（点击直达）：</div>
+      <div class="root-bar" id="pickerRoots"></div>
+      <div class="picker-input-row">
+        <input type="text" id="pickerInput" placeholder="输入或选择 NAS 路径，例如 /vol1/..." autocomplete="off">
+        <button id="btnPickerGo">前往</button>
+        <button id="btnPickerUp">↑ 返回上一级</button>
       </div>
-      <div id="pickerList"></div>
+      <div class="row" style="justify-content:space-between;margin-bottom:8px">
+        <button class="sm" id="btnPickerNew">＋ 新建文件夹</button>
+        <span class="muted">单击文件夹进入；确认下方当前文件夹后点「选择此目录」</span>
+      </div>
+      <div id="pickerList"><div class="empty">正在读取…</div></div>
+      <div class="picker-status" id="pickerStatus">正在初始化目录浏览器…</div>
     </div>
     <div class="modal-f">
-      <button onclick="closePicker()">取消</button>
-      <button class="primary" onclick="choosePickerDir()">选择当前目录</button>
+      <button id="btnPickerCancel">取消</button>
+      <button class="primary" id="btnPickerChoose">选择此目录</button>
     </div>
   </div>
 </div>
@@ -226,8 +241,14 @@ const serverStatusHTML = `<!doctype html>
 
   function api(path, opts) {
     return fetch(API + path, opts).then(function(r) {
-      return r.json().catch(function(){ return {}; }).then(function(j) {
-        if (!r.ok || (j && j.error)) throw new Error((j && j.error) || ("HTTP " + r.status));
+      return r.text().then(function(text) {
+        var j = {};
+        try { j = text ? JSON.parse(text) : {}; } catch (e) {
+          throw new Error("HTTP " + r.status + " 返回非 JSON：" + text.slice(0, 120));
+        }
+        if (!r.ok || (j && j.error)) {
+          throw new Error((j && j.error) || ("HTTP " + r.status + (text ? " " + text.slice(0, 120) : "")));
+        }
         return j;
       });
     });
@@ -237,7 +258,7 @@ const serverStatusHTML = `<!doctype html>
     return api("/overview").then(function(d) {
       document.getElementById("verLine").textContent = "版本 " + (d.version || "未知") + " · 已运行 " + fmtDur(d.uptimeSec);
       document.getElementById("sOnline").textContent = d.onlineDevices;
-      document.getElementById("sUptime").textContent = "最长单次会议 " + Math.round((d.maxSessionSec || 0) / 3600) + " 小时 · 24 小时不间断服务";
+      document.getElementById("sUptime").textContent = "已登录账号并连入本服务的设备（局域网直连不计入）";
       document.getElementById("sSess").textContent = d.activeSessions;
       var pa = d.paths || {};
       document.getElementById("sPaths").textContent = "直连 " + (pa.direct || 0) + " · 中继 " + (pa.relay || 0);
@@ -359,33 +380,102 @@ const serverStatusHTML = `<!doctype html>
       .finally(function(){ btn.disabled = false; btn.textContent = "保存并应用"; });
   };
 
+  // Directory picker modeled after jpeg-repair's openDirDialog:
+  // roots shortcuts + editable path input + explicit up button bound by closure
+  // + folder list + mkdir + persistent in-dialog status line.
+  var pickerCur = "", pickerParent = "", pickerParentKnown = false;
+  function pickerStatus(msg, isErr) {
+    var el = document.getElementById("pickerStatus");
+    el.textContent = msg;
+    el.className = isErr ? "picker-status err" : "picker-status";
+  }
+  function renderPickerRoots(roots) {
+    if (!roots || !roots.length) return;
+    document.getElementById("pickerRoots").innerHTML = roots.map(function(r) {
+      return '<button type="button" data-r="' + esc(r.path) + '" title="' + esc(r.label || r.path) + '">📁 ' + esc(r.path) + "（" + esc(r.label || "常用位置") + "）</button>";
+    }).join("");
+  }
+  function browsePicker(target) {
+    pickerStatus("正在读取目录…", false);
+    document.getElementById("pickerList").innerHTML = '<div class="empty">正在读取…</div>';
+    return api("/browse?path=" + encodeURIComponent(target || "")).then(function(d) {
+      pickerCur = d.path || "";
+      pickerParent = d.parent || "";
+      pickerParentKnown = true;
+      state.pickerPath = pickerCur;
+      state.pickerParent = pickerParent;
+      renderPickerRoots(d.roots);
+      document.getElementById("pickerInput").value = pickerCur;
+      document.getElementById("pickerInput").placeholder = pickerCur ? pickerCur : "当前在根目录，请选择下面的目录或输入路径";
+      var list = (d.dirs || []).map(function(it) {
+        var extra = it.label && it.label !== it.path && it.label !== it.name ? '<span class="muted" style="margin-left:8px">' + esc(it.label) + "</span>" : "";
+        return '<div class="ditem" data-p="' + esc(it.path) + '"><span class="dicon">📁</span><span><strong>' + esc(it.name) + "</strong>" + extra + "</span></div>";
+      }).join("");
+      document.getElementById("pickerList").innerHTML = list || '<div class="empty">此目录下没有可进入的子文件夹，可直接点下方「选择此目录」</div>';
+      if (pickerCur) pickerStatus("当前文件夹：" + pickerCur, false);
+      else pickerStatus("当前在根目录，请点进下方文件夹（推荐选择 /data 或存储空间目录）", false);
+    }).catch(function(e) {
+      document.getElementById("pickerList").innerHTML = '<div class="empty">目录读取失败</div>';
+      pickerStatus("读取失败：" + (e && e.message ? e.message : e), true);
+    });
+  }
   window.openPicker = function() {
     document.getElementById("pickerMask").className = "modal-mask open";
-    browseTo("");
+    var cur = document.getElementById("curNasDir").textContent.trim();
+    var initial = document.getElementById("logDirInput").value.trim() || (cur && cur.indexOf("/") === 0 ? cur : "");
+    browsePicker(initial);
   };
   window.closePicker = function() { document.getElementById("pickerMask").className = "modal-mask"; };
-  window.browseTo = function(dir) {
-    api("/browse?dir=" + encodeURIComponent(dir || "")).then(function(d) {
-      state.pickerPath = d.path || "";
-      state.pickerParent = d.parent || "";
-      document.getElementById("pickerPath").textContent = d.path || "NAS 根目录（请选择存储空间文件夹）";
-      var list = (d.dirs || []).map(function(it) {
-        return "<div class='ditem' data-p='" + esc(it.path) + "'>" +
-          "<span class='dicon'>▸</span><span><strong>" + esc(it.name) + "</strong> <span class='muted'>" + esc(it.label || it.path) + "</span></span></div>";
-      }).join("");
-      document.getElementById("pickerList").innerHTML = list || "<div class='empty'>此目录下没有可进入的子文件夹</div>";
-    }).catch(function(e) { showToast(e.message, true); });
-  };
-  document.getElementById("pickerList").addEventListener("click", function(ev) {
-    var el = ev.target;
-    while (el && el !== this && !(el.getAttribute && el.getAttribute("data-p"))) el = el.parentNode;
-    if (el && el !== this) browseTo(el.getAttribute("data-p"));
+
+  document.getElementById("pickerMask").addEventListener("click", function(ev) {
+    if (ev.target === this) closePicker();
   });
-  window.choosePickerDir = function() {
-    var chosen = state.pickerPath || "/data/logs";
-    document.getElementById("logDirInput").value = chosen;
-    closePicker();
-    saveLogDir();
+  document.getElementById("btnPickerCloseX").onclick = closePicker;
+  document.getElementById("btnPickerCancel").onclick = closePicker;
+  document.getElementById("btnPickerUp").onclick = function() {
+    if (!pickerParentKnown || !pickerCur) browsePicker("");
+    else browsePicker(pickerParent);
+  };
+  document.getElementById("btnPickerGo").onclick = function() {
+    browsePicker(document.getElementById("pickerInput").value.trim());
+  };
+  document.getElementById("pickerInput").addEventListener("keydown", function(ev) {
+    if (ev.key === "Enter") { ev.preventDefault(); browsePicker(this.value.trim()); }
+  });
+  document.getElementById("pickerRoots").addEventListener("click", function(ev) {
+    var btn = ev.target.closest ? ev.target.closest("button[data-r]") : null;
+    if (btn) browsePicker(btn.getAttribute("data-r"));
+  });
+  document.getElementById("pickerList").addEventListener("click", function(ev) {
+    var row = ev.target.closest ? ev.target.closest(".ditem[data-p]") : null;
+    if (row) browsePicker(row.getAttribute("data-p"));
+  });
+  document.getElementById("btnPickerNew").onclick = function() {
+    if (!pickerCur) { pickerStatus("请先进入一个目录再新建文件夹", true); return; }
+    var name = prompt("新文件夹名称（将在 " + pickerCur + " 下创建）", "openremote-logs");
+    if (!name || !name.trim()) return;
+    pickerStatus("正在创建文件夹…", false);
+    api("/mkdir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ parent: pickerCur, name: name.trim() }) })
+      .then(function(d) {
+        browsePicker(d.path).then(function() { pickerStatus("已创建并进入：" + d.path, false); });
+      }).catch(function(e) { pickerStatus("新建失败：" + e.message, true); });
+  };
+  document.getElementById("btnPickerChoose").onclick = function() {
+    var chosen = document.getElementById("pickerInput").value.trim() || pickerCur;
+    if (!chosen || chosen === "/") { pickerStatus("请选择一个具体文件夹（如 /data/logs 或 /vol1/...），不能直接选根目录", true); return; }
+    var btn = this;
+    btn.disabled = true; btn.textContent = "正在应用…";
+    pickerStatus("正在校验并切换到 " + chosen + " …", false);
+    api("/log-dir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: chosen }) })
+      .then(function(d) {
+        closePicker();
+        var inp = document.getElementById("logDirInput");
+        inp.value = ""; inp.placeholder = d.nasDir || d.dir || chosen;
+        showToast("日志目录已切换为 " + (d.nasDir || d.dir));
+        loadOverview();
+        showTail("server");
+      }).catch(function(e) { pickerStatus("保存失败：" + e.message, true); })
+      .finally(function() { btn.disabled = false; btn.textContent = "选择此目录"; });
   };
 
   refreshAll(false);

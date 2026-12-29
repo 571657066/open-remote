@@ -557,6 +557,7 @@ func (b *broker) registerServerStatus(mux *http.ServeMux) {
 	mux.HandleFunc("GET /server-status/api/overview", b.statusOverview)
 	mux.HandleFunc("GET /server-status/api/records", b.statusRecords)
 	mux.HandleFunc("GET /server-status/api/browse", b.statusBrowse)
+	mux.HandleFunc("POST /server-status/api/mkdir", b.statusMkdir)
 	mux.HandleFunc("POST /server-status/api/log-dir", b.statusSetLogDir)
 	mux.HandleFunc("GET /server-status/api/log-tail", b.statusLogTail)
 	mux.HandleFunc("GET /server-status/api/log-download", b.statusLogDownload)
@@ -833,7 +834,10 @@ type browseDirEntry struct {
 }
 
 func (b *broker) statusBrowse(w http.ResponseWriter, r *http.Request) {
-	rawDir := strings.TrimSpace(r.URL.Query().Get("dir"))
+	rawDir := strings.TrimSpace(r.URL.Query().Get("path"))
+	if rawDir == "" {
+		rawDir = strings.TrimSpace(r.URL.Query().Get("dir"))
+	}
 	var containerDir, display string
 	var out []browseDirEntry
 	if rawDir == "" || rawDir == "/" {
@@ -897,7 +901,71 @@ func (b *broker) statusBrowse(w http.ResponseWriter, r *http.Request) {
 			parent = p
 		}
 	}
-	writeJSON(w, 200, map[string]any{"path": display, "parent": parent, "dirs": out})
+	roots := []browseDirEntry{}
+	if st, err := os.Stat("/data"); err == nil && st.IsDir() {
+		roots = append(roots, browseDirEntry{Name: "data", Path: "/data", Label: "默认数据目录（推荐）"})
+	}
+	scanRoot := "/host"
+	if st, err := os.Stat(scanRoot); err != nil || !st.IsDir() {
+		scanRoot = "/"
+	}
+	skipRootNames := map[string]bool{"proc": true, "sys": true, "dev": true, "etc": true, "usr": true, "bin": true, "sbin": true, "lib": true, "lib64": true, "lib32": true, "libx32": true, "boot": true, "run": true, "var": true, "root": true, "app": true, "tmp": true, "host": true, "data": true, "opt": true, "srv": true, "media": true, "mnt": true, "home": true, "workspace": true}
+	if entries, err := os.ReadDir(scanRoot); err == nil {
+		for _, en := range entries {
+			name := en.Name()
+			if strings.HasPrefix(name, ".") || skipRootNames[name] {
+				continue
+			}
+			if st, err := os.Stat(filepath.Join(scanRoot, name)); err == nil && st.IsDir() {
+				p := "/" + name
+				label := "存储目录 " + p
+				if strings.HasPrefix(name, "vol") {
+					label = "NAS 存储空间 " + p
+				}
+				roots = append(roots, browseDirEntry{Name: name, Path: p, Label: label})
+			}
+		}
+	}
+	writeJSON(w, 200, map[string]any{"path": display, "parent": parent, "dirs": out, "roots": roots})
+}
+
+func (b *broker) statusMkdir(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Parent string `json:"parent"`
+		Name   string `json:"name"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+		accountError(w, 400, "请求格式错误")
+		return
+	}
+	containerParent, displayParent, err := resolveNASPath(req.Parent)
+	if err != nil {
+		accountError(w, 400, err.Error())
+		return
+	}
+	p, err := createSubdirChecked(containerParent, displayParent, req.Name)
+	if err != nil {
+		accountError(w, 400, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "path": p})
+}
+
+func createSubdirChecked(containerParent, displayParent, rawName string) (string, error) {
+	name := strings.TrimSpace(rawName)
+	if name == "" || len(name) > 100 || strings.ContainsAny(name, "/\\") || strings.HasPrefix(name, ".") || strings.ContainsAny(name, "\x00\r\n") {
+		return "", errors.New("文件夹名称不合法（不能含斜杠、不能以点开头，长度 1-100）")
+	}
+	targetContainer := filepath.Join(containerParent, name)
+	if err := os.MkdirAll(targetContainer, 0o755); err != nil {
+		return "", errors.New("创建文件夹失败：" + err.Error())
+	}
+	probe := filepath.Join(targetContainer, ".or-write-test")
+	if err := os.WriteFile(probe, []byte("ok"), 0o600); err != nil {
+		return "", errors.New("文件夹已创建但不可写：" + err.Error())
+	}
+	_ = os.Remove(probe)
+	return path.Join(displayParent, name), nil
 }
 
 func (b *broker) statusSetLogDir(w http.ResponseWriter, r *http.Request) {

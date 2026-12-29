@@ -158,3 +158,34 @@ func notifyStatusAuditSafe(m *serverLogManager) {
 	default:
 	}
 }
+
+func TestServerStatusBrowseAndMkdir(t *testing.T) {
+	tmp := t.TempDir()
+	p, err := createSubdirChecked(tmp, "/data", "openremote-logs")
+	if err != nil || p != "/data/openremote-logs" {
+		t.Fatalf("mkdir ok path=%s err=%v", p, err)
+	}
+	st, err := os.Stat(filepath.Join(tmp, "openremote-logs"))
+	if err != nil || !st.IsDir() {
+		t.Fatalf("created dir missing: %v", err)
+	}
+	for _, bad := range []string{"", "../evil", "a/b", "a\b", ".hidden", "a\nb"} {
+		if _, err := createSubdirChecked(tmp, "/data", bad); err == nil {
+			t.Fatalf("name %q should be rejected", bad)
+		}
+	}
+
+	h := NewServer(ServerConfig{StatusPage: true})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/server-status/api/browse?path=/nonexistent-path-xyz", nil))
+	if rec.Code != 400 && rec.Code != 200 {
+		t.Fatalf("browse invalid path returned %d", rec.Code)
+	}
+
+	// Verify mkdir endpoint rejects illegal folder names with HTTP 400.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("POST", "/server-status/api/mkdir", strings.NewReader(`{"parent":"/data","name":"../evil"}`)))
+	if rec.Code != 400 {
+		t.Fatalf("illegal mkdir name returned %d body=%s", rec.Code, rec.Body.String())
+	}
+}
