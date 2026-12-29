@@ -21,6 +21,7 @@
 #include <utility>
 
 #include "remote_channel_internal.h"
+#include "remote_desk_shadow.h"
 #include "remote_media.h"
 
 namespace openremote_native {
@@ -106,7 +107,6 @@ class HostSession : public std::enable_shared_from_this<HostSession> {
   std::shared_ptr<DeskLink> desk_;
   std::unique_ptr<MultiScreenCapture> multiscreen_;
   std::shared_ptr<WindowCaptureManager> window_capture_;
-  bool desk_checked_ = false;
   bool multiscreen_enabled_ = false;
   bool virtual_on_ = false;
   bool show_managed_screens_ = false;
@@ -133,6 +133,7 @@ class HostSession : public std::enable_shared_from_this<HostSession> {
   bool video_paused_ = false;
   std::pair<int, int> size_{0, 0};
   bool control_granted_ = false;
+  DeskMode observed_approval_ = DeskMode::Unknown;
   std::string mode_ = "view";
   std::atomic<bool> launch_authorized_{false};
   bool remote_cursor_ = true;
