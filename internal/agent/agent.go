@@ -58,8 +58,9 @@ type Registration struct {
 }
 
 type Event struct {
-	DesktopLease string `json:"desktopLease,omitempty"`
-	AWDLRisk     *bool  `json:"awdlRisk,omitempty"`
+	KeyframeBytes int    `json:"keyframeBytes,omitempty"`
+	DesktopLease  string `json:"desktopLease,omitempty"`
+	AWDLRisk      *bool  `json:"awdlRisk,omitempty"`
 	// Slot identifies the native auxiliary capture stream.
 	ScreenSlot uint8  `json:"slot,omitempty"`
 	WindowID   uint64 `json:"windowId,omitempty"`

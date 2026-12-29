@@ -116,10 +116,11 @@ func (s *hostSession) requestSenderKey(now time.Time, needed bool) {
 	if !needed || s.captureFlow.paused || s.windowRemote.mainPaused || s.pendingVideo != nil {
 		return
 	}
-	if p := boundedSender(s.activePeer.Load()); p != nil && !p.allowKey(now) {
+	p := boundedSender(s.activePeer.Load())
+	if p != nil && !p.allowKey(now) {
 		return
 	}
-	s.events.send(Event{Kind: "keyframe"})
+	s.events.send(p.keyframeEvent())
 }
 
 func (s *hostSession) requestSenderFormat(format senderFormat) {
