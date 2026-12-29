@@ -24,6 +24,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 )
 
 var statusZone = time.FixedZone("CST", 8*3600)
@@ -993,7 +994,7 @@ func (b *broker) statusMkdir(w http.ResponseWriter, r *http.Request) {
 
 func createSubdirChecked(containerParent, displayParent, rawName string) (string, error) {
 	name := strings.TrimSpace(rawName)
-	if name == "" || len(name) > 100 || strings.ContainsAny(name, "/\\") || strings.HasPrefix(name, ".") || strings.ContainsAny(name, "\x00\r\n") {
+	if name == "" || len(name) > 100 || strings.ContainsAny(name, "/\\") || strings.HasPrefix(name, ".") || strings.IndexFunc(name, unicode.IsControl) >= 0 {
 		return "", errors.New("文件夹名称不合法（不能含斜杠、不能以点开头，长度 1-100）")
 	}
 	targetContainer := filepath.Join(containerParent, name)

@@ -176,6 +176,22 @@ mixin _OpenRemoteAuthMixin on _OpenRemoteClientBase {
     return _acceptSession(reply, expectUser: addr);
   }
 
+  /// Signs in using the fnOS unified gateway identity carried by the fnOS
+  /// gateway cookie (server auto-provisions an account per fnOS UID).
+  Future<AccountSession> authenticateFnos() async {
+    final origin = _requireServer();
+    _reset();
+    final generation = _generation;
+    final (_, body) = await _send(
+      'POST',
+      '/api/accounts/fnos-login',
+      json: {'device': ?device?.toJson()},
+    );
+    if (generation != _generation || origin != _origin)
+      throw const ORClientFailure(ORClientFailure.superseded);
+    return _acceptSession(OpenRemoteClient._decode(body));
+  }
+
   /// Finishes a sign-in that needs a second factor: [code] is the 6-digit
   /// code from the authenticator or a recovery code. Wrong codes fail with
   /// `http_401` (a new ticket is needed once it expires or the account

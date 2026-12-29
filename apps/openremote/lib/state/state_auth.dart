@@ -24,6 +24,17 @@ extension AppStateAuth on AppState {
     signedIn();
   }
 
+  /// Signs in with the fnOS unified gateway cookie (no email registration).
+  Future<void> signInFnos() async {
+    if (!connected) {
+      if (!AppState.demoMode) throw const ORClientFailure(noServer);
+      loggedIn = true;
+      return;
+    }
+    await client.authenticateFnos();
+    signedIn();
+  }
+
   /// Finishes a password sign-in that needs the second factor. Throws
   /// [ORClientFailure] for a wrong code, timeout or lock.
   Future<void> completeTwoFactor(TwoFactorChallenge challenge, String code) async {

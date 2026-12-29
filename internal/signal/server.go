@@ -70,6 +70,9 @@ type ServerConfig struct {
 	StatusVersion      string
 	StatusSettingsPath string
 	GatewaySocketPath  string
+	// DisableEmailRegistration turns off public email registration and password
+	// reset endpoints (used on fnOS gateway builds that sign in via fnOS identity).
+	DisableEmailRegistration bool
 }
 
 type broker struct {
@@ -193,6 +196,7 @@ func newServer(config ServerConfig) (http.Handler, *broker) {
 	mux.HandleFunc("POST /api/accounts/password/reset/code", b.sendResetCode)
 	mux.HandleFunc("POST /api/accounts/password/reset", b.resetAccountPassword)
 	mux.HandleFunc("POST /api/accounts/login", b.accountCredentials)
+	mux.HandleFunc("POST /api/accounts/fnos-login", b.fnosAccountLogin)
 	mux.HandleFunc("GET /api/account", b.account)
 	mux.HandleFunc("GET /api/account/notifications", b.accountNotifications)
 	mux.HandleFunc("GET /api/account/devices", b.accountDevices)

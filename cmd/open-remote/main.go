@@ -237,6 +237,8 @@ func serve(ctx context.Context, args []string) error {
 	maxAccounts := flags.Int("max-accounts", signal.DefaultMaxAccounts, "accounts the server registers at most")
 	maxConnections := flags.Int("max-connections", signal.DefaultMaxConnections, "WebSockets open at once; an online device uses up to four, and each needs a file descriptor")
 	accountDir := flags.String("account-dir", "", "persistent directory for accounts and devices")
+	// Email self-registration is disabled on this server build; fnOS unified
+	// gateway sign-in (/api/accounts/fnos-login) is used instead.
 	updatesDir := flags.String("updates-dir", "", "directory containing macOS release manifests and ZIP packages")
 	serverVersion := flags.String("server-version", "", "published signal server version")
 	minController := flags.String("minimum-controller-version", "", "minimum compatible controller app version")
@@ -367,7 +369,7 @@ func serve(ctx context.Context, args []string) error {
 		defaultLogDir = filepath.Join(filepath.Dir(settingsPath), "logs")
 		signal.StartStatusFileLog(settingsPath, defaultLogDir)
 	}
-	broker := signal.NewServer(signal.ServerConfig{RelayStats: stats, TrustedProxy: trustedProxy, RelayOnly: *relayOnly, RelayDisabled: *noRelay, RelayVideoBitrate: *relayKbps * 1000, MaxSession: *maxSession, MaxConnections: *maxConnections, HostKey: hostKey, Accounts: accounts, Mailer: mailer, AdminEmails: adminEmails, UpdatesDirectory: *updatesDir, Compatibility: compatibility, FlutterWebDirectory: *flutterWebDir, TurnTunnelTarget: turnTunnelTarget, StatusPage: *statusPage, StatusVersion: versionString(), StatusSettingsPath: settingsPath, GatewaySocketPath: strings.TrimSpace(*unixListen), IssueICE: func(expiry time.Time) []signal.ICEServer {
+	broker := signal.NewServer(signal.ServerConfig{DisableEmailRegistration: true, RelayStats: stats, TrustedProxy: trustedProxy, RelayOnly: *relayOnly, RelayDisabled: *noRelay, RelayVideoBitrate: *relayKbps * 1000, MaxSession: *maxSession, MaxConnections: *maxConnections, HostKey: hostKey, Accounts: accounts, Mailer: mailer, AdminEmails: adminEmails, UpdatesDirectory: *updatesDir, Compatibility: compatibility, FlutterWebDirectory: *flutterWebDir, TurnTunnelTarget: turnTunnelTarget, StatusPage: *statusPage, StatusVersion: versionString(), StatusSettingsPath: settingsPath, GatewaySocketPath: strings.TrimSpace(*unixListen), IssueICE: func(expiry time.Time) []signal.ICEServer {
 		var servers []signal.ICEServer
 		if *stun != "" {
 			servers = append(servers, signal.ICEServer{URLs: []string{*stun}})

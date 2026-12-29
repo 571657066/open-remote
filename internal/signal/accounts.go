@@ -84,6 +84,10 @@ func (b *broker) sendRegisterCode(w http.ResponseWriter, r *http.Request) {
 		accountError(w, 404, "服务器未启用账号功能")
 		return
 	}
+	if b.config.DisableEmailRegistration {
+		accountError(w, 403, "邮箱注册已关闭，请使用飞牛账号登录")
+		return
+	}
 	if b.config.Mailer == nil {
 		accountError(w, 503, "服务器未配置邮件服务，暂不支持注册")
 		return
@@ -171,6 +175,10 @@ func (b *broker) accountCredentials(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/api/accounts/register" {
+		if b.config.DisableEmailRegistration {
+			accountError(w, 403, "邮箱注册已关闭，请使用飞牛账号登录")
+			return
+		}
 		if b.config.Mailer == nil {
 			accountError(w, 503, "服务器未配置邮件服务，暂不支持注册")
 			return

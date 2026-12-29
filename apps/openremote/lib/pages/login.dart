@@ -36,6 +36,14 @@ String serverLabel(S s, AppState g) => g.server.isNotEmpty
 bool isPlainServer(String address) =>
     address.trimLeft().toLowerCase().startsWith('http://');
 
+/// True when the server address uses the fnOS unified gateway path (/app/...),
+/// where login is handled by the fnOS account instead of email registration.
+bool isFnosGatewayServerAddress(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return false;
+  final u = Uri.tryParse(raw.trim());
+  return u != null && u.path.startsWith('/app/');
+}
+
 bool isServerConnectionFailure(ORClientFailure failure) => switch (failure.code) {
   noServer ||
   ORClientFailure.invalidServer ||
@@ -107,6 +115,13 @@ class _LoginFormState extends State<LoginForm> {
   final _emailCodeFocus = FocusNode();
   final _password = TextEditingController();
   final _confirm = TextEditingController();
+  final _fnosUser = TextEditingController();
+  final _fnosPass = TextEditingController();
+  final _fnosOtp = TextEditingController();
+  bool _fnosPrefilled = false;
+  bool _fnosLoggedIn = false;
+  String _fnosLoggedUser = '';
+  bool _fnosNeedOtp = false;
   late _LoginMode _mode = widget.accountEmail == null ? _LoginMode.signIn : _LoginMode.reset;
   bool _busy = false;
   bool _showServerRecovery = false;
@@ -129,13 +144,31 @@ class _LoginFormState extends State<LoginForm> {
       _cooldowns.clear();
     }
     _server = server;
+    if (widget.accountEmail == null &&
+        isFnosGatewayServerAddress(server) &&
+        !_fnosPrefilled) {
+      _fnosPrefilled = true;
+      unawaited(_loadFnosPrefill());
+    }
+  }
+
+  Future<void> _loadFnosPrefill() async {
+    final st = await readFnosGatewayStatus();
+    if (!mounted) return;
+    setState(() {
+      _fnosLoggedIn = st.loggedIn;
+      _fnosLoggedUser = st.username;
+      if (_fnosUser.text.isEmpty && st.username.isNotEmpty) {
+        _fnosUser.text = st.username;
+      }
+    });
   }
 
   @override
   void dispose() {
     _cooldownTimer?.cancel();
     _emailCodeFocus.dispose();
-    for (final c in [_email, _emailCode, _password, _confirm]) {
+    for (final c in [_email, _emailCode, _password, _confirm, _fnosUser, _fnosPass, _fnosOtp]) {
       c.dispose();
     }
     super.dispose();
@@ -289,6 +322,157 @@ class _LoginFormState extends State<LoginForm> {
     _confirm.clear();
   });
 
+  Future<void> _submitFnos() async {
+    if (_busy) return;
+    final s = S.of(context);
+    final g = AppScope.of(context);
+    final server = g.server;
+    final user = _fnosUser.text.trim();
+    final pass = _fnosPass.text;
+    final useExistingCookie = _fnosLoggedIn && pass.isEmpty;
+    if (!useExistingCookie && (user.isEmpty || pass.isEmpty)) {
+      setState(() => _error = '请输入飞牛账号和密码');
+      return;
+    }
+    if (useExistingCookie &&
+        _fnosLoggedUser.isNotEmpty &&
+        user.isNotEmpty &&
+        user != _fnosLoggedUser) {
+      setState(() => _error = '切换到其他飞牛账号时请填写对应的密码');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      if (!useExistingCookie) {
+        final r = await loginFnosGateway(
+          server: server,
+          username: user,
+          password: pass,
+          otp: _fnosOtp.text.trim(),
+        );
+        if (!mounted || g.server != server) return;
+        if (!r.ok) {
+          setState(() {
+            _busy = false;
+            if (r.error.contains('二次验证') || r.error.contains('验证码')) {
+              _fnosNeedOtp = true;
+            }
+            _error = r.error;
+          });
+          return;
+        }
+      }
+      await g.signInFnos();
+      if (!mounted || g.server != server) return;
+      _fnosPass.clear();
+      _fnosOtp.clear();
+      widget.onSignedIn!();
+    } on ORClientFailure catch (e) {
+      if (mounted && g.server == server) {
+        setState(() {
+          _error = s.reason(e.message) ?? e.message ?? describeFailure(s, e);
+        });
+      }
+    } catch (e) {
+      if (mounted && g.server == server) {
+        setState(() => _error = '登录失败：$e');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _buildFnosLogin(BuildContext context, AppState g) {
+    final s = S.of(context);
+    final c = context.or.colors;
+    final t = context.or.text;
+    final canSubmit = !_busy &&
+        (_fnosPass.text.isNotEmpty ||
+            (_fnosLoggedIn &&
+                (_fnosUser.text.trim().isEmpty ||
+                    _fnosUser.text.trim() == _fnosLoggedUser)));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '使用飞牛 NAS 账号直接登录，无需注册',
+          style: t.label.copyWith(color: c.textSecondary),
+        ),
+        const SizedBox(height: ORSpace.md),
+        ORUnderlineField(
+          key: const ValueKey('fnos-username'),
+          placeholder: '飞牛账号',
+          controller: _fnosUser,
+          onChanged: (_) => setState(() => _error = null),
+          textInputAction: TextInputAction.next,
+        ),
+        ORUnderlineField(
+          key: const ValueKey('fnos-password'),
+          placeholder: '飞牛密码',
+          controller: _fnosPass,
+          obscure: true,
+          onChanged: (_) => setState(() => _error = null),
+          textInputAction: _fnosNeedOtp ? TextInputAction.next : TextInputAction.done,
+          onSubmitted: _fnosNeedOtp ? null : (_) => _submitFnos(),
+        ),
+        if (_fnosNeedOtp)
+          ORUnderlineField(
+            key: const ValueKey('fnos-otp'),
+            placeholder: '二步验证动态码（6 位）',
+            controller: _fnosOtp,
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(6),
+            ],
+            onChanged: (_) => setState(() => _error = null),
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _submitFnos(),
+          ),
+        Padding(
+          padding: const EdgeInsets.only(top: ORSpace.xs),
+          child: Text(
+            _fnosLoggedIn
+                ? '已缓存 $_fnosLoggedUser 的飞牛通行证：密码留空可直接登录，填密码则用于切换账号或刷新过期通行证。'
+                : '首次登录会自动在飞牛网关上创建对应账号，并绑定这台电脑。',
+            style: t.caption.copyWith(color: c.textTertiary),
+          ),
+        ),
+        AnimatedSize(
+          duration: ORMotion.fast,
+          child: _error != null
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(vertical: ORSpace.sm + 2),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_error!, style: t.caption.copyWith(color: c.danger)),
+                      if (_showServerRecovery)
+                        ORButton(
+                          label: g.connected ? s.reconfigureServer : s.configureServer,
+                          variant: ORButtonVariant.ghost,
+                          size: ORButtonSize.small,
+                          onPressed: () => editServer(context),
+                        ),
+                    ],
+                  ),
+                )
+              : const SizedBox(width: double.infinity, height: ORSpace.lg),
+        ),
+        _BigButton(
+          label: s.login,
+          enabled: canSubmit,
+          busy: _busy,
+          onTap: _submitFnos,
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
@@ -296,6 +480,11 @@ class _LoginFormState extends State<LoginForm> {
     final t = context.or.text;
     final g = AppScope.of(context);
     void changed(String _) => setState(() => _error = null);
+
+    if (widget.accountEmail == null && isFnosGatewayServerAddress(g.server)) {
+      if (_mode != _LoginMode.signIn) _mode = _LoginMode.signIn;
+      return _buildFnosLogin(context, g);
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -896,10 +1085,7 @@ class _ServerAddressEditorState extends State<_ServerAddressEditor> {
     super.dispose();
   }
 
-  bool _isGatewayAddress(String raw) {
-    final u = Uri.tryParse(raw.trim());
-    return u != null && u.path.startsWith('/app/');
-  }
+  bool _isGatewayAddress(String raw) => isFnosGatewayServerAddress(raw);
 
   void _onAddressChanged() {
     final gw = _isGatewayAddress(_address.text);
@@ -1363,6 +1549,7 @@ class _LoginDialogState extends State<LoginDialog> {
     final c = context.or.colors;
     final t = context.or.text;
     final g = AppScope.of(context);
+    final gatewayMode = isFnosGatewayServerAddress(g.server);
     final pairingAvailable = canPairLoginQr && !g.serverLocked;
     final usePairing = pairingAvailable && _usePhoneServer == true;
     void done() {
@@ -1370,7 +1557,7 @@ class _LoginDialogState extends State<LoginDialog> {
       Navigator.of(context).pop();
     }
 
-    final body = _qr
+    final body = _qr && !gatewayMode
         ? Column(
             key: const ValueKey('qr'),
             children: [
@@ -1450,15 +1637,16 @@ class _LoginDialogState extends State<LoginDialog> {
               ),
             ],
           ),
-          Positioned(
-            top: 0,
-            right: 0,
-            child: _CornerToggle(
-              icon: _qr ? AppIcons.keyboardAlt : ORIcons.qrCode,
-              tooltip: _qr ? s.accountPasswordLogin : s.qrLogin,
-              onTap: () => setState(() => _qr = !_qr),
+          if (!gatewayMode)
+            Positioned(
+              top: 0,
+              right: 0,
+              child: _CornerToggle(
+                icon: _qr ? AppIcons.keyboardAlt : ORIcons.qrCode,
+                tooltip: _qr ? s.accountPasswordLogin : s.qrLogin,
+                onTap: () => setState(() => _qr = !_qr),
+              ),
             ),
-          ),
         ],
       ),
     );

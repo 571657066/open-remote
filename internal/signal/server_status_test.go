@@ -178,7 +178,7 @@ func TestServerStatusBrowseAndMkdir(t *testing.T) {
 	if err != nil || !st.IsDir() {
 		t.Fatalf("created dir missing: %v", err)
 	}
-	for _, bad := range []string{"", "../evil", "a/b", "a\b", ".hidden", "a\nb"} {
+	for _, bad := range []string{"", "../evil", "a/b", "a\\b", "a\b", ".hidden", "a\nb"} {
 		if _, err := createSubdirChecked(tmp, "/data", bad); err == nil {
 			t.Fatalf("name %q should be rejected", bad)
 		}

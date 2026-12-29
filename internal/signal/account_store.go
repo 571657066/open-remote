@@ -83,6 +83,10 @@ type credentialRecord struct {
 	TOTPLastStep       int64    `json:"totpLastStep,omitempty"`
 	RecoveryHashes     []string `json:"recoveryHashes,omitempty"`
 
+	// GatewayOnly marks accounts provisioned from fnOS unified gateway identity:
+	// they can only be used through gateway login, never password login/reset.
+	GatewayOnly bool `json:"gatewayOnly,omitempty"`
+
 	FailedAttempts int   `json:"failedAttempts,omitempty"`
 	LockedUntil    int64 `json:"lockedUntil,omitempty"`
 }
@@ -240,6 +244,9 @@ func (s *AccountStore) resetPassword(user, password string) error {
 	// keeping everything else (two-factor, lockout, disabled) as it was.
 	// Older records and sessions both use the empty version until the first reset.
 	return s.updateRecord(user, func(record *credentialRecord) error {
+		if record.GatewayOnly {
+			return errors.New("飞牛网关账号不支持密码重置")
+		}
 		record.Email, record.Salt, record.Hash = user, fresh.Salt, fresh.Hash
 		record.SessionVersion = hex.EncodeToString(fresh.Salt)
 		return nil
@@ -270,6 +277,9 @@ func (s *AccountStore) login(input Credentials, ip string) (LoginResult, error) 
 		}
 	}
 	computed := passwordHash(input.Password, record.Salt)
+	if err == nil && record.GatewayOnly {
+		return LoginResult{}, errBadCredentials
+	}
 	if subtle.ConstantTimeCompare(computed, record.Hash) != 1 || err != nil {
 		if err == nil {
 			if locked := s.recordFailure(user, "password", ip); locked != nil {
