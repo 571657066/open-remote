@@ -31,9 +31,7 @@ class AllDevicesPage extends StatelessWidget {
       name: d.name,
       platform: d.platform,
       presence: d.presence,
-      tag: d.isThis
-          ? s.thisDevice
-          : g.lanMark(s, d.id),
+      tag: d.isThis ? s.thisDevice : null,
       onTap: d.controllable ? () => onOpen(d) : null,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,

@@ -10,7 +10,6 @@ import 'package:openremote_ui/openremote_ui.dart'
 
 import 'file_transfer/file_transfer_service.dart' show FileSessionUnavailable;
 import 'file_transfer/files_process.dart' show FileHelperUnavailable;
-import 'gamepad.dart' show GamepadControl, GamepadLink;
 import 'virtual_keys.dart' show VKTrigger, VKType;
 
 part 'strings_reasons.dart';
@@ -1792,6 +1791,7 @@ class S {
   String get hevcInstallNote => _t(
     '组件来源：微软官方 HEVC 视频扩展（免费版），安装前强制校验微软数字签名；仅当前用户安装，无需重启电脑。安装后新发起的远程连接即可使用 H.265 硬解。',
     'Source: Microsoft official HEVC Video Extensions (free edition). Microsoft digital signature is verified before install; installed for the current user without rebooting. New sessions can use H.265 hardware decoding right after installation.',
+  );
   String get softwareH265Notice => _t(
     '本机只能用 CPU 解码 H.265，画面可能卡顿',
     'This device decodes H.265 on the CPU, so the picture may stutter',
@@ -2256,117 +2256,6 @@ class S {
     'Connect a Bluetooth or USB mouse to lock the pointer inside the remote screen.',
   );
   // Game controllers.
-  String get gamepad => _t('手柄', 'Controller');
-  String get noGamepadConnected => _t('未检测到手柄', 'No controller');
-  String noGamepadConnectedHint({required bool ios}) => ios
-      ? _t(
-          '在系统蓝牙里连接手柄。iPhone 只支持系统认可的手柄，国产手柄请切到 Xbox 或 PS 模式再连。',
-          'Pair a controller in Bluetooth settings. iOS supports certain controllers only; try the Xbox or PlayStation mode of others.',
-        )
-      : _t(
-          '用蓝牙或数据线连接手柄后会自动识别。',
-          'Connect a Bluetooth or USB controller to use it here.',
-        );
-  String get gamepadEnabled => _t('用手柄控制电脑', 'Use controller on remote PC');
-  String get gamepadEnabledHint => _t(
-    '电脑上会出现一个 Xbox 手柄',
-    'The remote PC sees an Xbox controller',
-  );
-  String gamepadStatus(GamepadLink link, String? error) => switch (link) {
-    GamepadLink.unsupported => _t(
-      '被控端不支持手柄，需要新版 Windows 端',
-      'The remote device does not support controllers. An up-to-date Windows host is required.',
-    ),
-    GamepadLink.idle => _t('未启用', 'Not in use'),
-    GamepadLink.connecting => _t('正在连接…', 'Connecting…'),
-    GamepadLink.driverMissing => _t(
-      '电脑还没有安装手柄驱动',
-      'The controller driver is not installed on the PC',
-    ),
-    GamepadLink.installing => _t(
-      '请在电脑上确认安装',
-      'Confirm the installation on the PC',
-    ),
-    GamepadLink.ready => _t('已连接到电脑', 'Connected to the PC'),
-    GamepadLink.failed => switch (error) {
-      'gamepad-driver-install-failed' => _t(
-        '驱动没有装上，可能是在电脑上取消了安装',
-        'The driver was not installed. It may have been cancelled on the PC.',
-      ),
-      'gamepad-driver-restart-required' => _t(
-        '驱动已安装，重启电脑后可用',
-        'The driver is installed. Restart the PC to use it.',
-      ),
-      'gamepad-timeout' => _t('电脑没有回应', 'The PC did not respond'),
-      _ => _t('手柄连接失败', 'Could not connect the controller'),
-    },
-  };
-  String get gamepadDriverMissingToast => _t(
-    '检测到手柄，但电脑还没有手柄驱动。可在「外设 → 手柄」里安装',
-    'The PC has no controller driver yet. Install it in Peripherals → Controller.',
-  );
-  String get gamepadInstallDriver => _t('安装手柄驱动', 'Install controller driver');
-  String get gamepadInstallDriverHint => _t(
-    '会在电脑上安装 ViGEmBus 驱动，需要在电脑上确认',
-    'Installs the ViGEmBus driver. Confirm it on the PC.',
-  );
-  String get gamepadLimited => _t('手柄的模式可能不对', 'The controller may be in the wrong mode');
-  String get gamepadLimitedHint => _t(
-    '没有检测到右摇杆或线性扳机。如果手柄能切换模式，请切到 Xbox（X）模式再连。',
-    'No right stick or analog triggers. If it has several modes, switch it to Xbox (X) mode.',
-  );
-  String get gamepadTest => _t('测试手柄', 'Test controller');
-  String get gamepadTestHint => _t(
-    '按下按键、推动摇杆，看是否对应。在这个页面操作不会传到电脑。',
-    'Press buttons and move the sticks to check them. Nothing is sent to the PC from this page.',
-  );
-  String get gamepadControls => _t('改按键', 'Change buttons');
-  String get gamepadResetControls => _t('恢复默认', 'Reset to default');
-  String get gamepadDefault => _t('默认', 'Default');
-  String get gamepadCustom => _t('已修改', 'Changed');
-  String get gamepadNoSource => _t('没有', 'None');
-  String get gamepadSwapFaceButtons => _t('交换 A/B、X/Y', 'Swap A/B and X/Y');
-  String get gamepadSwapFaceButtonsHint => _t(
-    '适合按任天堂布局标字的手柄',
-    'For controllers labelled in the Nintendo layout',
-  );
-  String get gamepadRumble => _t('振动', 'Vibration');
-  String get gamepadDeadZone => _t('摇杆死区', 'Stick dead zone');
-  String get gamepadDeadZoneHint => _t(
-    '松手后画面还在慢慢动，就调大一点',
-    'Raise it if things keep drifting after you let go',
-  );
-  String get gamepadLeftStick => _t('左摇杆', 'Left stick');
-  String get gamepadRightStick => _t('右摇杆', 'Right stick');
-  String gamepadCapture(GamepadControl control) => switch (control) {
-    GamepadControl.lx || GamepadControl.rx => _t('向右推摇杆…', 'Push right…'),
-    GamepadControl.ly || GamepadControl.ry => _t('向上推摇杆…', 'Push up…'),
-    _ => _t('请按一下…', 'Press it…'),
-  };
-  String gamepadControl(GamepadControl control) => switch (control) {
-    GamepadControl.a => 'A',
-    GamepadControl.b => 'B',
-    GamepadControl.x => 'X',
-    GamepadControl.y => 'Y',
-    GamepadControl.lb => 'LB',
-    GamepadControl.rb => 'RB',
-    GamepadControl.lt => 'LT',
-    GamepadControl.rt => 'RT',
-    GamepadControl.back => _t('返回键', 'Back'),
-    GamepadControl.start => _t('菜单键', 'Start'),
-    GamepadControl.guide => _t('主页键', 'Guide'),
-    GamepadControl.ls => _t('按下左摇杆', 'Left stick click'),
-    GamepadControl.rs => _t('按下右摇杆', 'Right stick click'),
-    GamepadControl.up => _t('方向上', 'D-pad up'),
-    GamepadControl.down => _t('方向下', 'D-pad down'),
-    GamepadControl.left => _t('方向左', 'D-pad left'),
-    GamepadControl.right => _t('方向右', 'D-pad right'),
-    GamepadControl.lx => _t('左摇杆 左右', 'Left stick left/right'),
-    GamepadControl.ly => _t('左摇杆 上下', 'Left stick up/down'),
-    GamepadControl.rx => _t('右摇杆 左右', 'Right stick left/right'),
-    GamepadControl.ry => _t('右摇杆 上下', 'Right stick up/down'),
-  };
-
   String get externalMouseSettings => _t('鼠标设置', 'Mouse settings');
   String get externalKeyboardSettings => _t('键盘设置', 'Keyboard settings');
   String get immersiveMouse => _t('沉浸式鼠标', 'Immersive mouse');

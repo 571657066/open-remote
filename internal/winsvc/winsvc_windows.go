@@ -69,6 +69,8 @@ func Main(ctx context.Context, args []string) error {
 		return uninstallOwned()
 	case "stop":
 		return manage(false)
+	case "start":
+		return startService()
 	case "stop-setup":
 		return setupService(false)
 	case "resume-safe":
@@ -225,7 +227,7 @@ func UpdateImage(source, origin string, confirm func() error) error {
 		}
 		s, err = m.CreateService(Name, exe, mgr.Config{DisplayName: serviceDisplayName,
 			Description: "Lets remote sessions see and control the lock screen, the sign-in screen and UAC prompts.",
-			StartType:   mgr.StartAutomatic}, args...)
+			StartType:   mgr.StartManual}, args...)
 		if err != nil {
 			return err
 		}
@@ -260,7 +262,7 @@ func UpdateImage(source, origin string, confirm func() error) error {
 		cfg := old
 		cfg.BinaryPathName = windows.ComposeCommandLine(append([]string{exe}, args...))
 		cfg.DisplayName = serviceDisplayName
-		cfg.StartType = mgr.StartAutomatic
+		cfg.StartType = mgr.StartManual
 		if err = s.UpdateConfig(cfg); err == nil {
 			err = SetRunning(s, true)
 		}
@@ -286,6 +288,8 @@ func UpdateImage(source, origin string, confirm func() error) error {
 			return err
 		}
 	}
+	// Allow the non-elevated desktop app to start and stop the service directly.
+	_ = grantServiceUserControl(s)
 	_ = cleanImages(exe)
 	return nil
 }

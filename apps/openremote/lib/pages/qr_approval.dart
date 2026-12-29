@@ -57,23 +57,6 @@ class _QrApprovalPageState extends State<QrApprovalPage> {
 
   Future<void> _scan(String raw) async {
     final s = S.of(context);
-    final g = AppScope.of(context);
-    final uri = Uri.tryParse(raw);
-    if (uri != null && uri.scheme == 'openremote' && uri.host == 'lan') {
-      if (!g.supportsLan || !g.lan.ready) {
-        setState(() => _error = s.lanFailure);
-        return;
-      }
-      final invite = LanInvite.parse(uri);
-      if (invite == null || !g.lan.addInvite(invite)) {
-        setState(() => _error = s.lanInvalidAddress);
-        return;
-      }
-      _busy = true;
-      showOUToast(context, s.lanConnecting(g.lan.connecting));
-      Navigator.of(context).pop();
-      return;
-    }
     final direct = QrScan.parse(raw);
     final pairing = direct == null ? QrPairingCode.parse(raw) : null;
     if (direct == null && pairing == null) {

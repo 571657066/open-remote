@@ -670,8 +670,11 @@ class ORRemoteViewer {
     }
   }
 
-  Future<void> stop() =>
-      ORRemote._channel.invokeMethod<void>('viewerStop', {'id': id});
+  Future<void> stop({bool keepPicture = false}) =>
+      ORRemote._channel.invokeMethod<void>('viewerStop', {
+        'id': id,
+        if (keepPicture) 'keepPicture': true,
+      });
 }
 
 /// A desktop agent serves successive requests until `ended`.

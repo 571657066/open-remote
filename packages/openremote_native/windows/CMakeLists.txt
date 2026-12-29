@@ -25,6 +25,8 @@ set(PLUGIN_NAME "openremote_native_plugin")
 list(APPEND PLUGIN_SOURCES
   "openremote_native_plugin.cpp"
   "openremote_native_plugin.h"
+  "service_autorun.cpp"
+  "service_autorun.h"
   "remote_codec_tools.cpp"
   "remote_codec_tools.h"
   "keyboard_hook.h"

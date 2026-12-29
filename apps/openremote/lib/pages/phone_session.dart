@@ -18,7 +18,6 @@ import 'package:openremote_ui/openremote_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../awdl_notice.dart';
-import '../gamepad.dart';
 import '../keyboard.dart';
 import '../logging/environment.dart' show denied;
 import '../mobile_input.dart';
@@ -453,9 +452,6 @@ class _PhoneSessionPageState extends State<PhoneSessionPage>
   final _peripherals = ValueNotifier(const MobilePeripheralsState());
   final _keyboardSettings = KeyboardSettings();
   final _mobileInput = MobileInputSettings();
-  late final _gamepad = GamepadController(
-    send: (command) => _viewer?.gamepad(command),
-  );
   late final _immersiveMouse = ImmersiveMouseController(
     settingEnabled: _mobileInput.immersiveMouse,
     forwardHardware: _m.forwardHardware,
@@ -599,8 +595,6 @@ class _PhoneSessionPageState extends State<PhoneSessionPage>
     unawaited(_keyboardSettings.load());
     unawaited(_mobileInput.load());
     unawaited(_refreshMobileInputs());
-    _panel.addListener(_syncGamepad);
-    if (_isMobileOS) unawaited(_gamepad.start());
     unawaited(_loadScreenRefreshRate());
     _displays.send = (command) {
       if (displayMutationKinds.contains(command['kind'])) {
@@ -899,8 +893,6 @@ class _PhoneSessionPageState extends State<PhoneSessionPage>
       overlayOpen: overlayOpen,
     );
 
-    _syncGamepad();
-
     final wantFullKeyboard =
         defaultTargetPlatform == TargetPlatform.android &&
         _mobileInput.fullKeyboardControl &&
@@ -926,20 +918,6 @@ class _PhoneSessionPageState extends State<PhoneSessionPage>
     }
   }
 
-  /// The remote pad follows the phone's only while this session controls the
-  /// computer; on the test and mapping pages it stays still.
-  void _syncGamepad() => _gamepad.setSession(
-    allowed:
-        _canControl &&
-        _sessionReady &&
-        !_inPip &&
-        _appForeground &&
-        _m.forwardHardware,
-    suspended:
-        (_sidePanel || _bottomSheetOpen) &&
-        (_panel.value == _SessionPanel.gamepadTest ||
-            _panel.value == _SessionPanel.gamepadControls),
-  );
 
   void _scheduleMobileInputSync() {
     if (_mobileInputSyncScheduled) return;
@@ -1096,8 +1074,6 @@ class _PhoneSessionPageState extends State<PhoneSessionPage>
     _setFullKeyboardNative(false);
     _setIosHardwareKeyCapture(false);
     _immersiveMouse.releaseAll();
-    _panel.removeListener(_syncGamepad);
-    _gamepad.dispose();
     _restoreOrientation();
     _setImmersive(false);
     unawaited(_setStatusBar(hidden: false));

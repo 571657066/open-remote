@@ -13,6 +13,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../strings.dart';
 import 'session/remote_models.dart';
+import 'session/remote_stats_tracker.dart' show isRetryableBusyEvent;
 import 'session/session_hint.dart';
 
 /// Windows settings panel: GPU hardware encode/decode probe and one-click

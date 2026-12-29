@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "remote_channel_internal.h"
+#include "service_autorun.h"
 #include "../environment_log.h"
 #include "remote_audio.h"
 #include "remote_codec_tools.h"
@@ -434,9 +435,13 @@ OpenRemoteNativePlugin::OpenRemoteNativePlugin(flutter::PluginRegistrarWindows* 
       });
   remote_ = std::make_unique<RemoteChannel>(registrar);
   keyboard_ = std::make_unique<KeyboardHook>(registrar);
+  // Start the system helper service when the app is opened (async, non-blocking).
+  if (IsPrimaryAppProcess()) EnsureHostServiceForAppAsync(Window());
 }
 
 OpenRemoteNativePlugin::~OpenRemoteNativePlugin() {
+  // Safety net for real shutdown paths that destroy the plugin directly.
+  if (IsPrimaryAppProcess()) StopHostServiceForExit();
   RemoveTrayIcon();
   if (drop_enabled_) {
     if (HWND hwnd = Window()) {
@@ -643,8 +648,10 @@ std::optional<LRESULT> OpenRemoteNativePlugin::HandleWindowProc(HWND hwnd, UINT 
   }
   // Installers (Restart Manager) and signing out must be able to end the app.
   if (message == WM_QUERYENDSESSION) allow_close_ = true;
+  const bool is_main_window = IsPrimaryAppProcess() && hwnd == Window();
   if (message == WM_ENDSESSION) {
     allow_close_ = wparam != 0;
+    if (wparam != 0 && is_main_window) StopHostServiceForExit();
     if (wparam && (lparam & ENDSESSION_CLOSEAPP)) ::PostMessageW(hwnd, WM_CLOSE, 0, 0);
   }
   if (message == WM_CLOSE && close_to_tray_ && !allow_close_) {
@@ -656,6 +663,10 @@ std::optional<LRESULT> OpenRemoteNativePlugin::HandleWindowProc(HWND hwnd, UINT 
     ::ShowWindow(hwnd, SW_HIDE);
     channel_->InvokeMethod("trayAction", std::make_unique<flutter::EncodableValue>("hidden"));
     return 0;
+  }
+  // Reaching here on WM_CLOSE means a real exit (not minimize to tray).
+  if (message == WM_CLOSE && is_main_window) {
+    StopHostServiceForExit();
   }
   if (message == WM_SHOWWINDOW && wparam != 0) {
     EnsureTrayIcon(hwnd);

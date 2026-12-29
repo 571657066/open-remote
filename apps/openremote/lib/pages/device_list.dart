@@ -66,10 +66,7 @@ class DeviceListPage extends StatelessWidget {
                         platform: d.platform,
                         trailing: g.controlling(d) || d.beingControlled
                             ? const DeviceConnectionBadge(count: 1)
-                            : switch (g.lanMark(s, d.id)) {
-                                final mark? => LanBadge(mark),
-                                null => null,
-                              },
+                            : null,
                         presence: d.controlPresence,
                         statusLabel: d.controlPresence == ORPresence.busy ? s.busy : s.online,
                         wallpaperSeed: d.seed,

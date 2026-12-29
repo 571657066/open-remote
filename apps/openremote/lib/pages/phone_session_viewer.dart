@@ -45,7 +45,6 @@ extension _SessionViewer on _PhoneSessionPageState {
     _clipboard?.close();
     _clipboard = null;
     _clearMicrophone();
-    _gamepad.resetLink();
     _setState(() {
       _phase = switching ? RemotePhase.switching : RemotePhase.connecting;
       _error = null;
@@ -459,10 +458,6 @@ extension _SessionViewer on _PhoneSessionPageState {
         }
         if (!_finishVideoQuality(e)) {
           _showError(S.of(context).reason(e['error'] as String?) ?? S.of(context).remoteFailed);
-        }
-      case final String kind when kind.startsWith('gamepad-'):
-        if (_gamepad.onRemoteEvent(e)) {
-          _showHint(S.of(context).gamepadDriverMissingToast);
         }
       case 'microphone-unavailable':
         _m.update(_clearMicrophone);

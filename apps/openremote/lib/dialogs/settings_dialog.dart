@@ -16,7 +16,6 @@ import '../logging/export_tile.dart';
 import '../assist_dialogs.dart';
 import '../ctl/cli_installer.dart';
 import '../file_transfer/transfer_locations.dart';
-import '../lan_ui.dart' show LanPublicRow;
 import '../macos_app.dart';
 import '../pages/keyboard_settings.dart';
 import '../pages/login.dart';
@@ -308,7 +307,6 @@ class _SettingsTabContent extends StatelessWidget {
                     onChanged: g.lan.setVisible,
                   ),
                 ),
-              if (g.supportsLan && g.lan.port > 0) LanPublicRow(g.lan),
               if (g.loggedIn || !g.supportsLan) ORListRow(
                 title: s.accessPassword,
                 subtitle: assist == null
