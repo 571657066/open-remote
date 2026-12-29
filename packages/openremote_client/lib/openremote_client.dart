@@ -381,6 +381,10 @@ abstract class _OpenRemoteClientBase {
         final m = jsonDecode(utf8.decode(body));
         if (m is Map && m['error'] is String) message = m['error'] as String;
       } catch (_) {}
+      if (message == null && response.statusCode == 403) {
+        message =
+            '飞牛已识别登录，但当前飞牛账号没有 OpenRemote 应用的使用权限（HTTP 403）：请将 NAS 上的 OpenRemote 应用中心包升级到 FPK 2.0.2（已对所有飞牛用户开放），或换用管理员账号登录飞牛';
+      }
       if (message == null &&
           (response.statusCode == 502 ||
               response.statusCode == 503 ||
