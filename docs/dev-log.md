@@ -1,7 +1,8 @@
 # 开发决策日志
 
 ## 遗留待办
-
+- [下次再说] ci.yml Web 测试中 3 个 fork 历史局域网测试（qr_sign_in_test 局域网用例、mobile_device_list_test 两处局域网配对 pumpAndSettle）在合并前基线即失败，与 Windows 客户端出包无关，裁决：下次再说。
+- [下次再说] 飞牛账号若开启二步验证（2FA），Cookie 过期后的后台静默续期因无动态码会失败，需用户在登录框重输账号密码+动态码一次（已有清晰提示），裁决：下次再说。
 
 ## [2026-12-29 13:52] 决策 #1 — fnos-account-sso / —
 - 阶段：模式选择
@@ -38,3 +39,9 @@
 - 事件：code-review 双轴评审（Standards × Spec）：修复 4 项实质问题
 - 模型变更：无
 - 修复：1) SessionVersion 写死空串导致轮换后 503，改为读取当前 SessionVersion 并补轮换测试；2) 缓存 Cookie 跨服务器误用（_loadFnosPrefill 加 server 匹配校验，切服务器重置预填，gateway_auth_required 时自动降级提示输密码）；3) 防抢占确定性内部 key（非 GatewayOnly 同名文件轮换盐哈希+SessionVersion+清 2FA 并检查 atomicJSON 错误，补夺回测试）；4) 移除 build 内 _mode 赋值副作用。未改项：X-Trim-Username 采用回退显示名而非 404（同步 plan 文案）；mkdir 控制符修复保持同批（修复 Linux CI 阻塞）；Standards 其余 Duplicated/MiddleMan 属判断项，保留最小 diff。相关交付：FPK 2.1.3 与 Windows 客户端随修复 commit 重新构建
+
+## [2026-12-29 14:33] 决策 #7 — fnos-account-sso / —
+- 阶段：评审
+- 事件：收尾完成：FPK 2.1.3（含 20d9ab8）与 Windows 客户端（commit 20d9ab8 构建成功并覆盖目录与 zip）均已交付
+- 模型变更：无
+- 执行模式：标准模式；换路次数：0（评审修复 1 轮即通过）；Go 全量测试、flutter analyze、widget/SDK 测试、Web release 构建全过；遗留待办 2 条均为下次再说
