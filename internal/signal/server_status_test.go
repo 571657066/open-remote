@@ -1,7 +1,10 @@
 package signal
 
 import (
+	"context"
 	"encoding/json"
+	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -9,6 +12,17 @@ import (
 	"testing"
 	"time"
 )
+
+func serveStatusAsFnOSAdmin(h http.Handler, req *http.Request) *httptest.ResponseRecorder {
+	ctx := context.WithValue(req.Context(), gatewayUnixContextKey{}, true)
+	req = req.WithContext(ctx)
+	req.Header.Set("X-Trim-Isadmin", "true")
+	req.Header.Set("X-Trim-Userid", "1000")
+	req.Header.Set("X-Trim-Username", "admin")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
 
 func TestServerStatusRoutesAndRecords(t *testing.T) {
 	dir := t.TempDir()
@@ -40,8 +54,7 @@ func TestServerStatusRoutesAndRecords(t *testing.T) {
 	h := NewServer(ServerConfig{StatusPage: true, Accounts: store, StatusVersion: "test-2.1.0"})
 
 	for _, path := range []string{"/", "/server-status", "/server-status/"} {
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		rec := serveStatusAsFnOSAdmin(h, httptest.NewRequest("GET", path, nil))
 		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "OpenRemote 服务状态") {
 			t.Fatalf("%s: code=%d body=%.120s", path, rec.Code, rec.Body.String())
 		}
@@ -51,8 +64,7 @@ func TestServerStatusRoutesAndRecords(t *testing.T) {
 	}
 
 	// Overview JSON.
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/server-status/api/overview", nil))
+	rec := serveStatusAsFnOSAdmin(h, httptest.NewRequest("GET", "/server-status/api/overview", nil))
 	if rec.Code != 200 {
 		t.Fatalf("overview code=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -62,8 +74,7 @@ func TestServerStatusRoutesAndRecords(t *testing.T) {
 	}
 
 	// Session filter merges session_start + session_end (50 total).
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/server-status/api/records?filter=session&offset=0&limit=30", nil))
+	rec = serveStatusAsFnOSAdmin(h, httptest.NewRequest("GET", "/server-status/api/records?filter=session&offset=0&limit=30", nil))
 	var page struct {
 		Total  int                `json:"total"`
 		Events []statusRecordJSON `json:"events"`
@@ -73,8 +84,7 @@ func TestServerStatusRoutesAndRecords(t *testing.T) {
 	}
 
 	// Second page has remaining 20 events.
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/server-status/api/records?filter=session&offset=30&limit=30", nil))
+	rec = serveStatusAsFnOSAdmin(h, httptest.NewRequest("GET", "/server-status/api/records?filter=session&offset=30&limit=30", nil))
 	page = struct {
 		Total  int                `json:"total"`
 		Events []statusRecordJSON `json:"events"`
@@ -84,8 +94,7 @@ func TestServerStatusRoutesAndRecords(t *testing.T) {
 	}
 
 	// Login filter returns only login events.
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/server-status/api/records?filter=login", nil))
+	rec = serveStatusAsFnOSAdmin(h, httptest.NewRequest("GET", "/server-status/api/records?filter=login", nil))
 	page = struct {
 		Total  int                `json:"total"`
 		Events []statusRecordJSON `json:"events"`
@@ -176,16 +185,86 @@ func TestServerStatusBrowseAndMkdir(t *testing.T) {
 	}
 
 	h := NewServer(ServerConfig{StatusPage: true})
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/server-status/api/browse?path=/nonexistent-path-xyz", nil))
+	rec := serveStatusAsFnOSAdmin(h, httptest.NewRequest("GET", "/server-status/api/browse?path=/nonexistent-path-xyz", nil))
 	if rec.Code != 400 && rec.Code != 200 {
 		t.Fatalf("browse invalid path returned %d", rec.Code)
 	}
 
 	// Verify mkdir endpoint rejects illegal folder names with HTTP 400.
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("POST", "/server-status/api/mkdir", strings.NewReader(`{"parent":"/data","name":"../evil"}`)))
+	rec = serveStatusAsFnOSAdmin(h, httptest.NewRequest("POST", "/server-status/api/mkdir", strings.NewReader(`{"parent":"/data","name":"../evil"}`)))
 	if rec.Code != 400 {
 		t.Fatalf("illegal mkdir name returned %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+type stubAddrConn struct {
+	net.Conn
+	local net.Addr
+}
+
+func (c stubAddrConn) LocalAddr() net.Addr { return c.local }
+
+func TestServerStatusFnOSAdminOnly(t *testing.T) {
+	h := NewServer(ServerConfig{StatusPage: true})
+	unixCtx := func() context.Context {
+		return GatewayConnContext(context.Background(), stubAddrConn{local: &net.UnixAddr{Name: "/tmp/app.sock"}})
+	}
+	tcpCtx := func() context.Context {
+		return GatewayConnContext(context.Background(), stubAddrConn{local: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8080}})
+	}
+
+	for _, p := range []string{"/", "/server-status", "/server-status/api/overview", "/server-status/api/records"} {
+		// Non-admin user through gateway -> 404
+		req := httptest.NewRequest("GET", p, nil).WithContext(unixCtx())
+		req.Header.Set("X-Trim-Isadmin", "false")
+		req.Header.Set("X-Trim-Userid", "1001")
+		rec := httptest.NewRecorder()
+		req = httptest.NewRequest("GET", p, nil).WithContext(unixCtx())
+		req.Header.Set("X-Trim-Isadmin", "false")
+		req.Header.Set("X-Trim-Userid", "1001")
+		h.ServeHTTP(rec, req)
+		if rec.Code != 404 {
+			t.Fatalf("non-admin %s returned %d, want 404", p, rec.Code)
+		}
+
+		// Missing identity headers -> 404
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", p, nil).WithContext(unixCtx()))
+		if rec.Code != 404 {
+			t.Fatalf("no-header %s returned %d, want 404", p, rec.Code)
+		}
+
+		// Spoofed admin header arriving over TCP (not gateway socket) -> 404
+		req = httptest.NewRequest("GET", p, nil).WithContext(tcpCtx())
+		req.Header.Set("X-Trim-Isadmin", "true")
+		req.Header.Set("X-Trim-Userid", "1000")
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != 404 {
+			t.Fatalf("spoofed tcp %s returned %d, want 404", p, rec.Code)
+		}
+
+		// Real fnOS admin via gateway socket -> 200
+		rec = serveStatusAsFnOSAdmin(h, httptest.NewRequest("GET", p, nil))
+		if rec.Code != 200 {
+			t.Fatalf("admin %s returned %d body=%s, want 200", p, rec.Code, rec.Body.String())
+		}
+	}
+
+	// Admin-only write endpoints are also blocked for non-admin users.
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/server-status/api/log-dir", strings.NewReader(`{"path":"/data"}`)).WithContext(unixCtx())
+	req.Header.Set("X-Trim-Isadmin", "false")
+	req.Header.Set("X-Trim-Userid", "1001")
+	h.ServeHTTP(rec, req)
+	if rec.Code != 404 {
+		t.Fatalf("non-admin log-dir change returned %d, want 404", rec.Code)
+	}
+
+	// Signaling / health / API routes are not affected by admin gate.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/healthz", nil))
+	if rec.Code != 200 {
+		t.Fatalf("healthz returned %d, want 200", rec.Code)
 	}
 }

@@ -256,7 +256,7 @@ const serverStatusHTML = `<!doctype html>
 
   window.loadOverview = function() {
     return api("/overview").then(function(d) {
-      document.getElementById("verLine").textContent = "版本 " + (d.version || "未知") + " · 已运行 " + fmtDur(d.uptimeSec);
+      document.getElementById("verLine").textContent = "版本 " + (d.version || "未知") + " · 已运行 " + fmtDur(d.uptimeSec) + (d.fnosUser ? " · 飞牛管理员：" + d.fnosUser : "") + "（本页仅飞牛管理员可见）";
       document.getElementById("sOnline").textContent = d.onlineDevices;
       document.getElementById("sUptime").textContent = "已登录账号并连入本服务的设备（局域网直连不计入）";
       document.getElementById("sSess").textContent = d.activeSessions;

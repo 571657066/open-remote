@@ -6,11 +6,13 @@
 package signal
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path"
@@ -542,25 +544,62 @@ func containerToNASDir(containerDir string) string {
 	return containerDir
 }
 
+type gatewayUnixContextKey struct{}
+
+// GatewayConnContext records whether a connection arrived on the Unix socket
+// used by the fnOS unified gateway. X-Trim-* identity headers are only trusted
+// on such connections so callers on TCP cannot spoof an administrator.
+func GatewayConnContext(ctx context.Context, c net.Conn) context.Context {
+	viaUnix := false
+	if c != nil {
+		_, viaUnix = c.LocalAddr().(*net.UnixAddr)
+	}
+	return context.WithValue(ctx, gatewayUnixContextKey{}, viaUnix)
+}
+
+func isFnOSGatewayAdmin(r *http.Request) bool {
+	viaUnix, _ := r.Context().Value(gatewayUnixContextKey{}).(bool)
+	if !viaUnix {
+		return false
+	}
+	if !strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Trim-Isadmin")), "true") {
+		return false
+	}
+	return strings.TrimSpace(r.Header.Get("X-Trim-Userid")) != ""
+}
+
+// requireFnOSAdmin hides the status page and all its APIs from non-admin fnOS
+// accounts with a plain 404. Signaling, account APIs and media tunnels are not
+// wrapped by this middleware and keep working for every gateway user.
+func (b *broker) requireFnOSAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !isFnOSGatewayAdmin(r) {
+			http.NotFound(w, r)
+			return
+		}
+		next(w, r)
+	}
+}
+
 func (b *broker) registerServerStatus(mux *http.ServeMux) {
-	page := func(w http.ResponseWriter, _ *http.Request) {
+	page := b.requireFnOSAdmin(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'self'; frame-ancestors 'self'")
 		_, _ = io.WriteString(w, serverStatusHTML)
-	}
+	})
 	mux.HandleFunc("GET /server-status", page)
 	mux.HandleFunc("GET /server-status/{$}", page)
 	if b.config.FlutterWebDirectory == "" {
 		mux.HandleFunc("GET /{$}", page)
 	}
-	mux.HandleFunc("GET /server-status/api/overview", b.statusOverview)
-	mux.HandleFunc("GET /server-status/api/records", b.statusRecords)
-	mux.HandleFunc("GET /server-status/api/browse", b.statusBrowse)
-	mux.HandleFunc("POST /server-status/api/mkdir", b.statusMkdir)
-	mux.HandleFunc("POST /server-status/api/log-dir", b.statusSetLogDir)
-	mux.HandleFunc("GET /server-status/api/log-tail", b.statusLogTail)
-	mux.HandleFunc("GET /server-status/api/log-download", b.statusLogDownload)
+	mux.HandleFunc("GET /server-status/api/overview", b.requireFnOSAdmin(b.statusOverview))
+	mux.HandleFunc("GET /server-status/api/records", b.requireFnOSAdmin(b.statusRecords))
+	mux.HandleFunc("GET /server-status/api/browse", b.requireFnOSAdmin(b.statusBrowse))
+	mux.HandleFunc("POST /server-status/api/mkdir", b.requireFnOSAdmin(b.statusMkdir))
+	mux.HandleFunc("POST /server-status/api/log-dir", b.requireFnOSAdmin(b.statusSetLogDir))
+	mux.HandleFunc("GET /server-status/api/log-tail", b.requireFnOSAdmin(b.statusLogTail))
+	mux.HandleFunc("GET /server-status/api/log-download", b.requireFnOSAdmin(b.statusLogDownload))
 }
 
 type activeSessionJSON struct {
@@ -655,6 +694,7 @@ func (b *broker) statusOverview(w http.ResponseWriter, r *http.Request) {
 		"socketPath": sockPath, "socketReady": sockReady,
 		"maxSessionSec": int64(b.config.MaxSession.Seconds()),
 		"sessions":      active,
+		"fnosUser":      r.Header.Get("X-Trim-Username"),
 		"log": map[string]any{
 			"dir": logDir, "nasDir": nasDir, "sizes": sizes,
 			"dropped": func() uint64 {
