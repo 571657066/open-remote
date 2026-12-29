@@ -64,6 +64,12 @@ type ServerConfig struct {
 	// TurnTunnelTarget is a loopback TURN TCP address exposed via WebSocket at
 	// /api/turn-ws for single-port HTTPS reverse proxies. Empty disables it.
 	TurnTunnelTarget string
+	// StatusPage serves the service status dashboard and connection records
+	// at / (when FlutterWebDirectory is unset) and /server-status.
+	StatusPage         bool
+	StatusVersion      string
+	StatusSettingsPath string
+	GatewaySocketPath  string
 }
 
 type broker struct {
@@ -253,10 +259,13 @@ func newServer(config ServerConfig) (http.Handler, *broker) {
 		mux.HandleFunc("GET /app", func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/", http.StatusPermanentRedirect)
 		})
-	} else {
+	} else if !config.StatusPage {
 		mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 			http.ServeFileFS(w, r, assets, "index.html")
 		})
+	}
+	if config.StatusPage {
+		b.registerServerStatus(mux)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

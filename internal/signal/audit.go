@@ -52,6 +52,7 @@ func (s *AccountStore) audit(event AuditEvent) {
 	if event.Time == 0 {
 		event.Time = time.Now().Unix()
 	}
+	notifyStatusAudit(event)
 	line, err := json.Marshal(event)
 	if err != nil {
 		return

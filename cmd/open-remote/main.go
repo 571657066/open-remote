@@ -232,6 +232,8 @@ func serve(ctx context.Context, args []string) error {
 	mailLogCodes := flags.Bool("mail-log-codes", false, "log email verification codes to server log when SMTP is not configured (self-hosted local use)")
 	pathPrefix := flags.String("path-prefix", "", "optional comma-separated URL path prefixes also accepted (for reverse proxies that keep the prefix)")
 	unixListen := flags.String("unix-listen", "", "optional Unix domain socket path to serve alongside TCP (for fnOS unified gateway)")
+	statusPage := flags.Bool("status-page", false, "serve the service status and connection records dashboard at root")
+	statusSettings := flags.String("status-settings", "", "JSON file persisting the dashboard log directory choice")
 	maxAccounts := flags.Int("max-accounts", signal.DefaultMaxAccounts, "accounts the server registers at most")
 	maxConnections := flags.Int("max-connections", signal.DefaultMaxConnections, "WebSockets open at once; an online device uses up to four, and each needs a file descriptor")
 	accountDir := flags.String("account-dir", "", "persistent directory for accounts and devices")
@@ -352,7 +354,20 @@ func serve(ctx context.Context, args []string) error {
 	if *turnWSTunnel {
 		turnTunnelTarget = *turnWSTarget
 	}
-	broker := signal.NewServer(signal.ServerConfig{RelayStats: stats, TrustedProxy: trustedProxy, RelayOnly: *relayOnly, RelayDisabled: *noRelay, RelayVideoBitrate: *relayKbps * 1000, MaxSession: *maxSession, MaxConnections: *maxConnections, HostKey: hostKey, Accounts: accounts, Mailer: mailer, AdminEmails: adminEmails, UpdatesDirectory: *updatesDir, Compatibility: compatibility, FlutterWebDirectory: *flutterWebDir, TurnTunnelTarget: turnTunnelTarget, IssueICE: func(expiry time.Time) []signal.ICEServer {
+	settingsPath, defaultLogDir := "", ""
+	if *statusPage {
+		settingsPath = strings.TrimSpace(*statusSettings)
+		if settingsPath == "" {
+			baseDir := *accountDir
+			if baseDir == "" {
+				baseDir = filepath.Join(os.TempDir(), "openremote-signal")
+			}
+			settingsPath = filepath.Join(filepath.Dir(baseDir), "server-settings.json")
+		}
+		defaultLogDir = filepath.Join(filepath.Dir(settingsPath), "logs")
+		signal.StartStatusFileLog(settingsPath, defaultLogDir)
+	}
+	broker := signal.NewServer(signal.ServerConfig{RelayStats: stats, TrustedProxy: trustedProxy, RelayOnly: *relayOnly, RelayDisabled: *noRelay, RelayVideoBitrate: *relayKbps * 1000, MaxSession: *maxSession, MaxConnections: *maxConnections, HostKey: hostKey, Accounts: accounts, Mailer: mailer, AdminEmails: adminEmails, UpdatesDirectory: *updatesDir, Compatibility: compatibility, FlutterWebDirectory: *flutterWebDir, TurnTunnelTarget: turnTunnelTarget, StatusPage: *statusPage, StatusVersion: versionString(), StatusSettingsPath: settingsPath, GatewaySocketPath: strings.TrimSpace(*unixListen), IssueICE: func(expiry time.Time) []signal.ICEServer {
 		var servers []signal.ICEServer
 		if *stun != "" {
 			servers = append(servers, signal.ICEServer{URLs: []string{*stun}})
@@ -380,7 +395,7 @@ func serve(ctx context.Context, args []string) error {
 						r2.URL.Path = "/"
 					}
 					r2.URL.RawPath = ""
-					if r2.URL.Path == "/" {
+					if r2.URL.Path == "/" && !*statusPage {
 						w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 						_, _ = w.Write([]byte("OpenRemote server is running. Use the desktop client to connect.\n"))
 						return
