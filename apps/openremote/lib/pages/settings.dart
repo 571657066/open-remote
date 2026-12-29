@@ -15,6 +15,7 @@ import '../strings.dart';
 import 'keyboard_settings.dart';
 import 'login.dart';
 import 'macos_general_settings.dart';
+import 'video_codec_settings.dart';
 import 'windows_general_settings.dart';
 
 List<ORSegment<ThemeMode>> _themeOptions(S s) => [

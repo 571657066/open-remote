@@ -405,6 +405,7 @@ class ORRemoteViewer {
     bool recovering = false,
     bool allowNativeVideo = false,
     bool? unifiedDetachedWindows,
+    bool softwareDecode = false,
   }) async {
     ORRemote._listen();
     final m = await ORRemote._channel.invokeMapMethod<String, Object?>(
@@ -427,6 +428,7 @@ class ORRemoteViewer {
         if (recovering) 'recovering': true,
         if (allowNativeVideo) 'allowNativeVideo': true,
         'unifiedDetachedWindows': ?unifiedDetachedWindows,
+        if (softwareDecode) 'softwareDecode': true,
       },
     );
     final id = m!['id'] as String;
@@ -718,12 +720,14 @@ class ORRemoteHost {
     String? requestId,
     bool? privacy,
     bool? lockOnEnd,
+    String? videoEncoder,
   }) async =>
       await ORRemote._channel.invokeMethod<String>('hostAnswer', {
         'id': id,
         'requestId': ?requestId,
         'privacy': ?privacy,
         'lockOnEnd': ?lockOnEnd,
+        if (videoEncoder != null) 'videoEncoder': videoEncoder,
         'mode': mode,
       }) ??
       'deny';
