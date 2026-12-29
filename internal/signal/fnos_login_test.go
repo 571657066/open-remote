@@ -92,6 +92,19 @@ func TestFnOSLoginViaUnixSocket(t *testing.T) {
 		t.Fatalf("expected both devices bound, status=%d body=%s", drec2.Code, drec2.Body.String())
 	}
 
+	// Simulate 2FA enable / revoke-all-sessions rotating SessionVersion: next login must still succeed.
+	uidUser := sess.User
+	if err := store.updateRecord(uidUser, func(r *credentialRecord) error {
+		r.SessionVersion = "rotated-version-123"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec3 := fnosLoginRequest(h, `{}`, true, nil)
+	if rec3.Code != http.StatusOK {
+		t.Fatalf("login after SessionVersion rotation status=%d body=%s", rec3.Code, rec3.Body.String())
+	}
+
 	// Gateway-only accounts cannot be logged into with password endpoint.
 	passBody := `{"user":"` + sess.User + `","password":"any-password-123"}`
 	preq := httptest.NewRequest(http.MethodPost, "/api/accounts/login", bytes.NewBufferString(passBody))
@@ -150,4 +163,31 @@ func TestEmailRegistrationDisabledByConfig(t *testing.T) {
 			t.Fatalf("%s status=%d, want 403", path, rec.Code)
 		}
 	}
+}
+
+
+func TestFnOSLoginReclaimsSquattedKey(t *testing.T) {
+	store, err := OpenAccounts(filepath.Join(t.TempDir(), "accounts"))
+	if err != nil { t.Fatal(err) }
+	// Simulate someone pre-registering the deterministic internal key before upgrade.
+	if err := store.Register(Credentials{User: "fnos-1005@fnos.local", Password: "squat-pass-123"}); err != nil { t.Fatal(err) }
+	h := NewServer(ServerConfig{Accounts: store, DisableEmailRegistration: true})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/accounts/fnos-login", bytes.NewBufferString("{}"))
+	req.RemoteAddr = "127.0.0.1:54340"
+	req = req.WithContext(context.WithValue(req.Context(), gatewayUnixContextKey{}, true))
+	req.Header.Set("X-Trim-Userid", "1005")
+	req.Header.Set("X-Trim-Username", "realuser")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK { t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String()) }
+	var sess AccountSession
+	_ = json.Unmarshal(rec.Body.Bytes(), &sess)
+
+	// Squatter's old password must no longer work via password endpoint.
+	preq := httptest.NewRequest(http.MethodPost, "/api/accounts/login", bytes.NewBufferString(`{"user":"fnos-1005@fnos.local","password":"squat-pass-123"}`))
+	preq.RemoteAddr = "127.0.0.1:54341"
+	prec := httptest.NewRecorder()
+	h.ServeHTTP(prec, preq)
+	if prec.Code != http.StatusUnauthorized { t.Fatalf("squatter password login status=%d, want 401", prec.Code) }
 }

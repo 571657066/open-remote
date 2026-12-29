@@ -139,6 +139,9 @@ class _LoginFormState extends State<LoginForm> {
       _error = null;
       _notice = null;
       _emailCode.clear();
+      _fnosPrefilled = false;
+      _fnosLoggedIn = false;
+      _fnosNeedOtp = false;
       _cooldownTimer?.cancel();
       _cooldownTimer = null;
       _cooldowns.clear();
@@ -155,13 +158,28 @@ class _LoginFormState extends State<LoginForm> {
   Future<void> _loadFnosPrefill() async {
     final st = await readFnosGatewayStatus();
     if (!mounted) return;
+    final currentServer = AppScope.of(context).server;
     setState(() {
-      _fnosLoggedIn = st.loggedIn;
+      _fnosLoggedIn = st.loggedIn && _sameGatewayEndpoint(st.server, currentServer);
       _fnosLoggedUser = st.username;
       if (_fnosUser.text.isEmpty && st.username.isNotEmpty) {
         _fnosUser.text = st.username;
       }
     });
+  }
+
+  bool _sameGatewayEndpoint(String a, String b) {
+    final ua = Uri.tryParse(a.trim());
+    final ub = Uri.tryParse(b.trim());
+    if (ua == null || ub == null || ua.host.isEmpty || ub.host.isEmpty) return false;
+    if (ua.scheme.toLowerCase() != ub.scheme.toLowerCase() ||
+        ua.host.toLowerCase() != ub.host.toLowerCase() ||
+        ua.port != ub.port) {
+      return false;
+    }
+    final pa = ua.path.replaceAll(RegExp(r'/+$'), '');
+    final pb = ub.path.replaceAll(RegExp(r'/+$'), '');
+    return pa == pb;
   }
 
   @override
@@ -373,7 +391,13 @@ class _LoginFormState extends State<LoginForm> {
     } on ORClientFailure catch (e) {
       if (mounted && g.server == server) {
         setState(() {
-          _error = s.reason(e.message) ?? e.message ?? describeFailure(s, e);
+          if (e.code == 'gateway_auth_required' || e.code == ORClientFailure.expired) {
+            _fnosLoggedIn = false;
+            _error = '飞牛通行证已失效或不匹配当前服务器，请填写飞牛密码重新登录';
+          } else {
+            _error = s.reason(e.message) ?? e.message ?? describeFailure(s, e);
+          }
+          _showServerRecovery = false;
         });
       }
     } catch (e) {
@@ -482,7 +506,6 @@ class _LoginFormState extends State<LoginForm> {
     void changed(String _) => setState(() => _error = null);
 
     if (widget.accountEmail == null && isFnosGatewayServerAddress(g.server)) {
-      if (_mode != _LoginMode.signIn) _mode = _LoginMode.signIn;
       return _buildFnosLogin(context, g);
     }
 

@@ -88,7 +88,9 @@ func (s *AccountStore) loginOrCreateFnOS(uid, fnosUser string, device *LoginDevi
 
 	s.mu.Lock()
 	var record credentialRecord
+	var version string
 	readErr := readJSON(file, &record)
+	created := false
 	if readErr != nil {
 		if !errors.Is(readErr, os.ErrNotExist) {
 			s.mu.Unlock()
@@ -121,19 +123,47 @@ func (s *AccountStore) loginOrCreateFnOS(uid, fnosUser string, device *LoginDevi
 			s.mu.Unlock()
 			return AccountSession{}, err
 		}
-		s.mu.Unlock()
-		s.audit(AuditEvent{Type: "register", User: user, IP: ip, Detail: "飞牛账号 " + fnosUser + " (UID " + uid + ")"})
+		version = fresh.SessionVersion
+		created = true
 	} else {
-		if !record.GatewayOnly || record.LastLoginIP != ip {
+		version = record.SessionVersion
+		if !record.GatewayOnly {
+			// Defend against a pre-registered squatter on the deterministic
+			// internal key: rotate salt/hash and revoke all prior sessions.
+			pwd, err := randomHex(24)
+			if err != nil {
+				s.mu.Unlock()
+				return AccountSession{}, err
+			}
+			fresh, err := newCredential(user, pwd)
+			if err != nil {
+				s.mu.Unlock()
+				return AccountSession{}, err
+			}
+			newVer, err := randomHex(16)
+			if err != nil {
+				s.mu.Unlock()
+				return AccountSession{}, err
+			}
+			record.Salt, record.Hash = fresh.Salt, fresh.Hash
+			record.TOTPSecret, record.RecoveryHashes = "", nil
 			record.GatewayOnly = true
-			record.LastLogin = time.Now().Unix()
-			record.LastLoginIP = ip
-			_ = atomicJSON(file, record)
+			record.SessionVersion = newVer
+			version = newVer
 		}
-		s.mu.Unlock()
+		record.LastLogin = time.Now().Unix()
+		record.LastLoginIP = ip
+		if err := atomicJSON(file, record); err != nil {
+			s.mu.Unlock()
+			return AccountSession{}, err
+		}
+	}
+	s.mu.Unlock()
+	if created {
+		s.audit(AuditEvent{Type: "register", User: user, IP: ip, Detail: "飞牛账号 " + fnosUser + " (UID " + uid + ")"})
 	}
 
-	session, err := s.createSessionFrom(user, device, "", ip, false)
+	session, err := s.createSessionFrom(user, device, version, ip, false)
 	if err != nil {
 		return AccountSession{}, err
 	}

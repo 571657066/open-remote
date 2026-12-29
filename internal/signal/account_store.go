@@ -245,7 +245,7 @@ func (s *AccountStore) resetPassword(user, password string) error {
 	// Older records and sessions both use the empty version until the first reset.
 	return s.updateRecord(user, func(record *credentialRecord) error {
 		if record.GatewayOnly {
-			return errors.New("飞牛网关账号不支持密码重置")
+			return errBadCredentials
 		}
 		record.Email, record.Salt, record.Hash = user, fresh.Salt, fresh.Hash
 		record.SessionVersion = hex.EncodeToString(fresh.Salt)
